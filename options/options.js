@@ -42,7 +42,7 @@ document.addEventListener('DOMContentLoaded', () => {
       am.value = data.apiModel || 'gpt-4o-mini';
       ar.checked = data.aiRecommend === true;
       if (data.licenseKey) licKey.value = data.licenseKey;
-      if (data.licenseActive) { licMsg.textContent = '\u2714 Pro \u5df2\u6fc0\u6d3b'; licMsg.className = 'test-result success'; actBtn.textContent = '\u5df2\u6fc0\u6d3b'; actBtn.disabled = true; }
+      if (data.licenseActive) { licMsg.textContent = '\u2714 Pro \u5df2\u6fc0\u6d3b'; licMsg.className = 'test-result success'; actBtn.textContent = '\u5df2\u6fc0\u6d3b'; actBtn.disabled = true; updateProUI(true); } else { updateProUI(false); }
       lm.checked = data.learningMode !== false;
       pm.checked = data.previewMode !== false;
       
@@ -161,6 +161,31 @@ document.addEventListener('DOMContentLoaded', () => {
     return false;
   }
 
+  
+  function updateProUI(active) {
+    var proEls = ['proCustomFields', 'proAiRec', 'proLearning'];
+    var lockEl = document.getElementById('proLocked');
+    var customDiv = document.getElementById('customFields');
+    var addBtn = document.getElementById('addCustomBtn');
+    var arCb = document.getElementById('aiRecommend');
+    var lmCb = document.getElementById('learningMode');
+    
+    if (active) {
+      proEls.forEach(function(id) { var el = document.getElementById(id); if (el) el.style.opacity = '1'; });
+      if (lockEl) lockEl.style.display = 'none';
+      if (customDiv) customDiv.style.display = '';
+      if (addBtn) addBtn.style.display = '';
+      if (arCb) arCb.disabled = false;
+      if (lmCb) lmCb.disabled = false;
+    } else {
+      if (lockEl) lockEl.style.display = '';
+      if (customDiv) customDiv.style.display = 'none';
+      if (addBtn) addBtn.style.display = 'none';
+      if (arCb) { arCb.disabled = true; arCb.checked = false; }
+      if (lmCb) { lmCb.disabled = true; lmCb.checked = false; }
+    }
+  }
+
   actBtn.addEventListener('click', function() {
     var key = licKey.value.trim();
     if (!key) { licMsg.textContent = '\u8bf7\u8f93\u5165\u8bb8\u53ef\u8bc1\u5bc6\u94a5'; licMsg.className = 'test-result error'; return; }
@@ -168,6 +193,7 @@ document.addEventListener('DOMContentLoaded', () => {
       chrome.storage.sync.set({ licenseKey: key, licenseActive: true }, function() {
         licMsg.textContent = '\u2714 Pro \u5df2\u6fc0\u6d3b\uff01'; licMsg.className = 'test-result success';
         actBtn.textContent = '\u5df2\u6fc0\u6d3b'; actBtn.disabled = true;
+        updateProUI(true);
       });
     } else {
       licMsg.textContent = '\u2718 \u65e0\u6548\u7684\u8bb8\u53ef\u8bc1\u5bc6\u94a5'; licMsg.className = 'test-result error';

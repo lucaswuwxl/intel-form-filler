@@ -62,11 +62,12 @@
 <div class="field"><label for="profileWebsite">个人网站</label><input type="url" id="profileWebsite" placeholder="https://..."></div>
 <div class="field"><label for="profileWechat">微信号</label><input type="text" id="profileWechat" placeholder="wxid_..."></div>
 
-<div class="section-divider">
+<div class="section-divider" id="proCustomFields">
   <span>自定义字段</span>
   <button id="addCustomBtn" class="btn-sm btn-add">+ 添加</button>
 </div>
 <div id="customFields"></div>
+<div id="proLocked" style="display:none;padding:12px;text-align:center;color:#888;font-size:12px;border:1px dashed #3a3a5e;border-radius:8px">Pro 专属功能，请输入许可证激活</div>
 </section>
 
 
@@ -75,8 +76,8 @@
 <section class="section">
 <h2>行为设置</h2>
 
-<div class="field"><label class="checkbox-label"><input type="checkbox" id="aiRecommend"> AI 推荐（档案中没有的字段由 AI 智能生成建议值）</label></div>
-    <div class="field"><label class="checkbox-label"><input type="checkbox" id="learningMode" checked> 学习模式（修改 AI 填充的字段时自动保存到档案）</label></div><div class="field"><label class="checkbox-label"><input type="checkbox" id="previewMode" checked> 填充前预览（推荐开启）</label></div>
+<div class="field" id="proAiRec"><label class="checkbox-label"><input type="checkbox" id="aiRecommend" disabled> AI 推荐（档案中没有的字段由 AI 智能生成建议值）</label></div>
+    <div class="field" id="proLearning"><label class="checkbox-label"><input type="checkbox" id="learningMode" disabled> checked> 学习模式（修改 AI 填充的字段时自动保存到档案）</label></div><div class="field"><label class="checkbox-label"><input type="checkbox" id="previewMode" checked> 填充前预览（推荐开启）</label></div>
 </section>
 
 <div class="actions">
