@@ -3,7 +3,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
     chrome.contextMenus.create({
       id: 'openSettings',
-      title: 'AI Form Filler 设置',
+      title: 'AI Form Filler 璁剧疆',
       contexts: ['action'],
     });
     chrome.storage.sync.set({
@@ -83,11 +83,11 @@ async function handleCallAI(msg) {
   const profileEntries = Object.entries(msg.profile).filter(e => e[1]);
   const profileStr = profileEntries.length > 0
     ? profileEntries.map(e => '- ' + e[0] + ': ' + e[1]).join('\n')
-    : '(未设置个人信息)';
+    : '(鏈缃釜浜轰俊鎭?';
 
   const systemPrompt = (msg.aiRecommend
-    ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. Never leave empty string. Output ONLY JSON between {{JSON}} markers. Example: {{JSON}}{"0":"Zhang San","1":"zhangsan@example.com","2":"swimming"}{{/JSON}}'
-    : 'You are a form-filling assistant. Match profile data to form fields by label or name. If a matching profile entry exists, use it. If not, leave empty string. Output ONLY JSON between {{JSON}} markers. Example: {{JSON}}{"0":"Zhang San","1":"zhangsan@example.com","2":""}{{/JSON}}');
+    ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers.'
+    : 'You are a form-filling assistant. Match profile data to form fields by label or name. If a matching profile entry exists, use it. If not, leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers.');
 
   console.log('[AIFF] Fields sent to AI:', fieldDescriptions.slice(0, 500));
   console.log('[AIFF] Fields sent to AI (' + msg.fields.length + '):', fieldDescriptions.slice(0, 800));
@@ -106,7 +106,7 @@ async function handleCallAI(msg) {
         { role: 'user', content: userMessage },
       ],
       temperature: 0.1,
-      max_tokens: 2000,
+      max_tokens: 4000,
       thinking: { type: 'disabled' },
     }),
   });
