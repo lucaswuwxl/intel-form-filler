@@ -397,7 +397,7 @@ autoSaveToProfile(result, profile);
     var count = Object.keys(newFields).length;
     if (count > 0) {
       chrome.storage.sync.set({ profile: profile }, function() {
-        console.log('[AIFF] Auto-saved ' + count + ' new fields to profile');
+        showToast('已自动保存 ' + count + ' 个新字段到档案');
       });
     }
   }
