@@ -12,11 +12,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const pm = document.getElementById('previewMode');
   
   const addBtn = document.getElementById('addCustomBtn');
-  const importBtn = document.getElementById('importBtn');
-  const importFileBtn = document.getElementById('importFileBtn');
-  const importFile = document.getElementById('importFile');
-  const importJson = document.getElementById('importJson');
-  const importMsg = document.getElementById('importMsg');
   const customContainer = document.getElementById('customFields');
 
   // Default profile keys (map domId -> storageKey)
