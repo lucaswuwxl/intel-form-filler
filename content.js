@@ -228,6 +228,7 @@
         await showPreview(fields, result, form, btn, profile);
       } else {
         applyFill(fields, result, form);
+autoSaveToProfile(result, profile);
         incrementDailyCount();
         showToast('已填充 ' + Object.keys(result).length + ' 个字段');
       }
@@ -358,6 +359,7 @@
       overlay.querySelector('#aff-confirm').onclick = function() {
         overlay.remove();
         applyFill(fields, result, form);
+autoSaveToProfile(result, profile);
         incrementDailyCount();
         showToast('已填充 ' + keys.length + ' 个字段');
         resolve(true);
@@ -374,7 +376,32 @@
   }
 
 
-  function incrementDailyCount() {
+  
+  function autoSaveToProfile(result, profile) {
+    if (!profile) return;
+    var newFields = {};
+    var profileValues = Object.values(profile).filter(function(v) { return v && v.length > 0; });
+    Object.keys(result).forEach(function(k) {
+      var val = result[k];
+      if (!val || val.length < 2) return;
+      // Check if this value already exists in profile
+      if (!profileValues.some(function(pv) { return pv === val; })) {
+        // New value - add to profile using a generated key
+        var key = 'field_' + k;
+        if (!profile[key]) {
+          newFields[key] = val;
+          profile[key] = val;
+        }
+      }
+    });
+    var count = Object.keys(newFields).length;
+    if (count > 0) {
+      chrome.storage.sync.set({ profile: profile }, function() {
+        console.log('[AIFF] Auto-saved ' + count + ' new fields to profile');
+      });
+    }
+  }
+function incrementDailyCount() {
     dailyCount++;
     chrome.storage.sync.set({ totalCount: dailyCount });
   }
