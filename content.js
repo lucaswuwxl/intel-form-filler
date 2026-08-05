@@ -219,6 +219,7 @@
         return;
       }
       const profile = storage.profile || {};
+      console.log('[AIFF] Profile sent to AI:', JSON.stringify(profile));
       const result = await callAI(storage, fields, profile);
       if (!result || Object.keys(result).length === 0) {
         showToast('AI 未返回有效结果，请重试', true);
