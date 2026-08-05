@@ -310,6 +310,21 @@
         }
       } else if (el.tagName === 'TEXTAREA') {
         nativeTextareaSetter.call(el, value);
+      } else if (el.type === 'radio') {
+        // Find the radio with matching value
+        if (el.value === value) el.checked = true;
+        else {
+          var radios = form.querySelectorAll('input[type="radio"][name="' + field.name + '"]');
+          for (var ri = 0; ri < radios.length; ri++) {
+            if (radios[ri].value === value || radios[ri].labels[0]?.textContent?.trim() === value) {
+              radios[ri].checked = true;
+              el = radios[ri];
+              break;
+            }
+          }
+        }
+      } else if (el.type === 'checkbox') {
+        el.checked = true;
       } else {
         nativeInputSetter.call(el, value);
       }
@@ -385,7 +400,7 @@ el.addEventListener('blur', function() { learnField(field, el); }, { once: true 
     if (!learningMode) return;
     var val = el.value.trim();
     if (!val || val.length < 2) return;
-    var key = field.name || field.label || ('field_' + field.index);
+    var key = field.label || field.name || field.id || field.placeholder || ('field_' + field.index);
     if (!key) return;
     chrome.storage.sync.get(['profile'], function(d) {
       var profile = d.profile || {};

@@ -101,6 +101,7 @@ async function handleCallAI(msg) {
       ],
       temperature: 0.1,
       max_tokens: 2000,
+      thinking: { type: 'disabled' },
     }),
   });
 
