@@ -336,7 +336,10 @@ function findLabel(el, form) {
       const idxStr = keys[k];
       const idx = parseInt(idxStr);
       if (isNaN(idx) || idx >= fields.length) continue;
-      const field = fields[idx];
+      var field = fields[idx];
+        if (!field) {
+          field = fields.find(function(f) { return f.name === idxStr; });
+        }
       const value = result[idxStr];
       let el = null;
       for (let j = 0; j < inputArr.length; j++) {
@@ -405,7 +408,10 @@ function findLabel(el, form) {
       for (let i = 0; i < keys.length; i++) {
         const idxStr = keys[i];
         const idx = parseInt(idxStr);
-        const field = fields[idx];
+        var field = fields[idx];
+        if (!field) {
+          field = fields.find(function(f) { return f.name === idxStr; });
+        }
         if (!field) continue;
         const label = field.label || field.placeholder || field.name || '字段 ' + idx;
         itemsHtml += '<label class="aff-preview-item">' +
