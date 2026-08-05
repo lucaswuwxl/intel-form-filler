@@ -80,7 +80,11 @@ async function handleCallAI(msg) {
     return 'Field ' + i + ': ' + parts.join(', ');
   }).join('\n');
 
-  const profileEntries = Object.entries(msg.profile).filter(e => e[1]);
+  const profileEntries = Object.entries(msg.profile).filter(e => e[1]).map(function(e) {
+    var val = e[1];
+    if (val.length > 80) val = val.slice(0, 80) + '...';
+    return [e[0], val];
+  });
   const profileStr = profileEntries.length > 0
     ? profileEntries.map(e => '- ' + e[0] + ': ' + e[1]).join('\n')
     : '(鏈缃釜浜轰俊鎭?';
@@ -122,21 +126,16 @@ async function handleCallAI(msg) {
   let content = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content || "";
   console.log('[AIFF] Raw (' + content.length + ' chars):', content.slice(0, 400));
 
-  // Try marker extraction first
-  var m = content.match(/\{\{JSON\}\}([\s\S]*?)\{\{\/JSON\}\}/i);
-  var jsonStr = m ? m[1].trim() : null;
-
-  if (!jsonStr) {
-    // Fallback: strip markdown, find balanced braces
-    var stripped = content.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
-    var s = stripped.indexOf('{');
-    if (s >= 0) {
-      var d = 0;
-      for (var i = s; i < stripped.length; i++) {
-        if (stripped[i] === '{') d++;
-        if (stripped[i] === '}') d--;
-        if (d === 0) { jsonStr = stripped.slice(s, i + 1); break; }
-      }
+  // Strip markers and markdown, then find JSON by balanced braces
+  var clean = content.replace(/^\{\{JSON\}\}?\s*/i, '').replace(/\s*\{\{\/JSON\}\}?\s*$/i, '').replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+  var jsonStr = null;
+  var s = clean.indexOf('{');
+  if (s >= 0) {
+    var d = 0;
+    for (var i = s; i < clean.length; i++) {
+      if (clean[i] === '{') d++;
+      if (clean[i] === '}') d--;
+      if (d === 0) { jsonStr = clean.slice(s, i + 1); break; }
     }
   }
 
