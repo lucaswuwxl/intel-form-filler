@@ -272,7 +272,7 @@ function findLabel(el, form) {
         await showPreview(fields, result, form, btn, profile);
       } else {
         applyFill(fields, result, form);
-        autoLearnFromAI(result, profile);
+        autoLearnFromAI(result, profile, fields);
         incrementDailyCount();
       attachLearningListener(form);
         showToast('已填充 ' + Object.keys(result).length + ' 个字段');
@@ -428,7 +428,7 @@ el.addEventListener('blur', function() { learnField(field, el); }, { once: true 
       overlay.querySelector('#aff-confirm').onclick = function() {
         overlay.remove();
         applyFill(fields, result, form);
-        autoLearnFromAI(result, profile);
+        autoLearnFromAI(result, profile, fields);
         incrementDailyCount();
       attachLearningListener(form);
         showToast('已填充 ' + keys.length + ' 个字段');
@@ -492,7 +492,7 @@ el.addEventListener('blur', function() { learnField(field, el); }, { once: true 
     });
   }
 
-  function autoLearnFromAI(result, profile) {
+  function autoLearnFromAI(result, profile, fields) {
     if (!learningMode || !profile) return;
     var learned = 0;
     var profileVals = Object.values(profile).filter(function(v) { return v && v.length > 0; });
@@ -501,7 +501,7 @@ el.addEventListener('blur', function() { learnField(field, el); }, { once: true 
       if (!val || val.length < 2) return;
       if (!profileVals.some(function(pv) { return pv === val; })) {
         // New value - find a good key
-        var key = 'field_' + k;
+        var key = (fields && fields[k]) ? (fields[k].label || fields[k].name || ('field_' + k)) : ('field_' + k);
         if (!profile[key]) {
           profile[key] = val;
           learned++;
