@@ -87,6 +87,8 @@ async function handleCallAI(msg) {
 
   const systemPrompt = 'You are a form-filling assistant. Output ONLY a JSON object between {{JSON}} and {{/JSON}} markers. Map field index (string) to value (string). Do NOT add any other text. Example: {{JSON}}{"0":"Zhang San","1":"zhangsan@example.com"}{{/JSON}}';
 
+  console.log('[AIFF] Fields sent to AI:', fieldDescriptions.slice(0, 500));
+  console.log('[AIFF] Fields sent to AI (' + msg.fields.length + '):', fieldDescriptions.slice(0, 800));
   const userMessage = 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
 
   const response = await fetch(msg.apiEndpoint, {

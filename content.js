@@ -36,7 +36,7 @@
     );
     inputs.forEach((el, idx) => {
       const rect = el.getBoundingClientRect();
-      if (rect.width < 20 && rect.height < 20) return;
+      if (el.type !== 'radio' && el.type !== 'checkbox' && rect.width < 20 && rect.height < 20) return;
       const label = findLabel(el, form);
       fields.push({
         index: idx,
@@ -54,7 +54,7 @@
           : '',
       });
     });
-    // Deduplicate radio/checkbox groups: keep only first of each name
+    // Deduplicate radio/checkbox groups
   var seen = {};
   var deduped = [];
   fields.forEach(function(f) {
@@ -68,7 +68,6 @@
   return deduped;
   }
 
-  
   function getRadioOptions(el, form) {
     var name = el.name;
     if (!name) return '';
@@ -91,18 +90,27 @@
     return options.join(', ');
   }
 function findLabel(el, form) {
+    // For radio/checkbox groups, find the group label
+    if (el.type === 'radio' || el.type === 'checkbox') {
+      // Look for a parent .field or similar container with a label
+      var container = el.closest('.field, .form-group, fieldset');
+      if (container) {
+        var groupLabel = container.querySelector(':scope > label:not([for]), :scope > .label, legend');
+        if (groupLabel) return groupLabel.textContent.trim();
+      }
+    }
     if (el.id) {
-      const label = form.querySelector('label[for="' + el.id + '"]');
+      var label = form.querySelector('label[for="' + el.id + '"]');
       if (label) return label.textContent.trim();
     }
-    let parent = el.parentElement;
+    var parent = el.parentElement;
     while (parent && parent !== form) {
       if (parent.tagName === 'LABEL') return parent.textContent.replace(el.value || '', '').trim();
       parent = parent.parentElement;
     }
-    const prev = el.previousElementSibling;
+    var prev = el.previousElementSibling;
     if (prev && prev.tagName === 'LABEL') return prev.textContent.trim();
-    const aria = el.getAttribute('aria-label');
+    var aria = el.getAttribute('aria-label');
     if (aria) return aria.trim();
     return '';
   }
@@ -317,7 +325,7 @@ function findLabel(el, form) {
     );
     const inputArr = Array.from(allInputs).filter(function(el) {
       const rect = el.getBoundingClientRect();
-      return rect.width >= 20 || rect.height >= 20;
+      return (el.type === 'radio' || el.type === 'checkbox') || rect.width >= 20 || rect.height >= 20;
     });
     const nativeInputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     const nativeTextareaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
@@ -361,7 +369,15 @@ function findLabel(el, form) {
           }
         }
       } else if (el.type === 'checkbox') {
-        el.checked = true;
+        // Handle comma-separated values for multi-select checkboxes
+        var vals = value.split(',');
+        var cbs = form.querySelectorAll('input[type="checkbox"][name="' + field.name + '"]');
+        for (var vi = 0; vi < vals.length; vi++) {
+          var v = vals[vi].trim();
+          for (var cbi = 0; cbi < cbs.length; cbi++) {
+            if (cbs[cbi].value === v) { cbs[cbi].checked = true; break; }
+          }
+        }
       } else {
         nativeInputSetter.call(el, value);
       }
