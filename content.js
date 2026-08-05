@@ -409,7 +409,7 @@ function findLabel(el, form) {
         if (!field) continue;
         const label = field.label || field.placeholder || field.name || '字段 ' + idx;
         itemsHtml += '<label class="aff-preview-item">' +
-          '<input type="checkbox" class="aff-preview-check" data-idx="' + i + '" checked>' +
+          '<input type="checkbox" class="aff-preview-check" data-idx="' + idxStr + '" checked>' +
           '<span class="aff-preview-label">' + escapeHtml(label) + '</span>' +
           '<span class="aff-preview-value">' + escapeHtml(result[idxStr]) + (isFromProfile(result[idxStr]) ? ' <span class="aff-badge aff-badge-profile">档案</span>' : ' <span class="aff-badge aff-badge-ai">AI推荐</span>') + '</span>' +
           '</label>';
@@ -429,11 +429,20 @@ function findLabel(el, form) {
       };
       overlay.querySelector('#aff-confirm').onclick = function() {
         overlay.remove();
-        applyFill(fields, result, form);
-        autoLearnFromAI(result, profile, fields);
+        var filtered = {};
+        var checks = overlay.querySelectorAll('.aff-preview-check');
+        checks.forEach(function(cb) {
+          if (cb.checked) {
+            var k = cb.getAttribute('data-idx');
+            if (result[k]) filtered[k] = result[k];
+          }
+        });
+        applyFill(fields, filtered, form);
+        autoLearnFromAI(filtered, profile, fields);
         incrementDailyCount();
       attachLearningListener(form);
-        showToast('已填充 ' + keys.length + ' 个字段');
+        var cnt = Object.keys(filtered).length;
+        showToast('已填充 ' + cnt + ' 个字段');
         resolve(true);
       };
       overlay.addEventListener('click', function(e) {
