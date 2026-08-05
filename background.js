@@ -75,6 +75,8 @@ async function handleCallAI(msg) {
     if (f.name) parts.push('name: "' + f.name + '"');
     if (f.required) parts.push('required: true');
     if (f.options) parts.push('options: [' + f.options + ']');
+    if (f.type === 'radio' && f.radioOptions) parts.push('options: [' + f.radioOptions + ']');
+    if (f.type === 'checkbox' && f.checkboxOptions) parts.push('options: [' + f.checkboxOptions + ']');
     return 'Field ' + i + ': ' + parts.join(', ');
   }).join('\n');
 

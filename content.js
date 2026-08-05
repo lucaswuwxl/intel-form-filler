@@ -46,6 +46,8 @@
         id: el.id || '',
         placeholder: el.placeholder || '',
         label: label,
+        radioOptions: el.type === 'radio' ? getRadioOptions(el, form) : '',
+        checkboxOptions: el.type === 'checkbox' ? getCheckboxOptions(el, form) : '',
         required: el.required || false,
         options: el.tagName === 'SELECT'
           ? Array.from(el.options).map(o => o.text).join(', ')
@@ -55,7 +57,29 @@
     return fields;
   }
 
-  function findLabel(el, form) {
+  
+  function getRadioOptions(el, form) {
+    var name = el.name;
+    if (!name) return '';
+    var options = [];
+    form.querySelectorAll('input[type="radio"][name="' + name + '"]').forEach(function(r) {
+      var label = r.labels && r.labels[0] ? r.labels[0].textContent.trim() : r.value;
+      options.push(label + ':' + r.value);
+    });
+    return options.join(', ');
+  }
+
+  function getCheckboxOptions(el, form) {
+    var name = el.name;
+    if (!name) return '';
+    var options = [];
+    form.querySelectorAll('input[type="checkbox"][name="' + name + '"]').forEach(function(c) {
+      var label = c.labels && c.labels[0] ? c.labels[0].textContent.trim() : c.value;
+      options.push(label + ':' + c.value);
+    });
+    return options.join(', ');
+  }
+function findLabel(el, form) {
     if (el.id) {
       const label = form.querySelector('label[for="' + el.id + '"]');
       if (label) return label.textContent.trim();
