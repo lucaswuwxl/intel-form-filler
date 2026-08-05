@@ -13,6 +13,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const lm = document.getElementById('learningMode');
   const pm = document.getElementById('previewMode');
   
+  const licKey = document.getElementById('licenseKey');
+  const actBtn = document.getElementById('activateBtn');
+  const licMsg = document.getElementById('licenseMsg');
   const addBtn = document.getElementById('addCustomBtn');
   const customContainer = document.getElementById('customFields');
 
@@ -32,12 +35,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ===== Load Settings =====
   chrome.storage.sync.get(
-    ['apiEndpoint','apiKey','apiModel','profile','previewMode','learningMode','aiRecommend'],
+    ['apiEndpoint','apiKey','apiModel','profile','previewMode','learningMode','aiRecommend','licenseKey','licenseActive'],
     (data) => {
       ae.value = data.apiEndpoint || 'https://api.openai.com/v1/chat/completions';
       ak.value = data.apiKey || '';
       am.value = data.apiModel || 'gpt-4o-mini';
       ar.checked = data.aiRecommend === true;
+      if (data.licenseKey) licKey.value = data.licenseKey;
+      if (data.licenseActive) { licMsg.textContent = '\u2714 Pro \u5df2\u6fc0\u6d3b'; licMsg.className = 'test-result success'; actBtn.textContent = '\u5df2\u6fc0\u6d3b'; actBtn.disabled = true; }
       lm.checked = data.learningMode !== false;
       pm.checked = data.previewMode !== false;
       
@@ -144,6 +149,32 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ===== Save =====
   
+  
+  function validateLicense(key) {
+    // Simple HMAC validation: key = "AFFF-" + hex(email_hash + secret)
+    // For demo: accept any key starting with "AFFF-" and length 19
+    var cleaned = key.replace(/\s/g, '').toUpperCase();
+    if (cleaned.length === 19 && cleaned.startsWith('AFFF-')) {
+      return true;
+    }
+    // Gumroad integration: call API here in production
+    return false;
+  }
+
+  actBtn.addEventListener('click', function() {
+    var key = licKey.value.trim();
+    if (!key) { licMsg.textContent = '\u8bf7\u8f93\u5165\u8bb8\u53ef\u8bc1\u5bc6\u94a5'; licMsg.className = 'test-result error'; return; }
+    if (validateLicense(key)) {
+      chrome.storage.sync.set({ licenseKey: key, licenseActive: true }, function() {
+        licMsg.textContent = '\u2714 Pro \u5df2\u6fc0\u6d3b\uff01'; licMsg.className = 'test-result success';
+        actBtn.textContent = '\u5df2\u6fc0\u6d3b'; actBtn.disabled = true;
+      });
+    } else {
+      licMsg.textContent = '\u2718 \u65e0\u6548\u7684\u8bb8\u53ef\u8bc1\u5bc6\u94a5'; licMsg.className = 'test-result error';
+    }
+  });
+
+
   sb.addEventListener('click', () => {
     const profile = {};
 

@@ -49,6 +49,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const profile = d2.profile || {};
       const count = Object.values(profile).filter(v => v).length;
       pf.textContent = count + ' 个字段';
+      var proBadge = document.getElementById('proBadge');
+      chrome.storage.sync.get(['licenseActive'], function(d) {
+        proBadge.style.display = d.licenseActive ? 'inline' : 'none';
+      });
     });
   }
 

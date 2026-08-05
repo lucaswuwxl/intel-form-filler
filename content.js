@@ -9,13 +9,15 @@
   let isEnabled = true;
   let dailyCount = 0;
   let previewMode = true;
+  let isPro = false;
 
   function loadSettings() {
     chrome.storage.sync.get(
-      ['enabled', 'totalCount', 'previewMode'],
+      ['enabled', 'totalCount', 'previewMode', 'licenseActive'],
       (data) => {
         isEnabled = data.enabled !== false;
         previewMode = data.previewMode !== false;
+        isPro = data.licenseActive === true;
         dailyCount = data.totalCount || 0;
       }
     );
@@ -292,7 +294,7 @@ function findLabel(el, form) {
       function doSend() {
         chrome.runtime.sendMessage({
           type: 'callAI',
-          aiRecommend: storage.aiRecommend,
+          aiRecommend: storage.aiRecommend && storage.licenseActive,
           apiEndpoint: storage.apiEndpoint,
           apiKey: storage.apiKey,
           apiModel: storage.apiModel,
@@ -472,8 +474,8 @@ function findLabel(el, form) {
   
   
   var learningMode = true;
-  chrome.storage.sync.get(['learningMode'], function(d) { learningMode = d.learningMode !== false; });
-  chrome.storage.onChanged.addListener(function(changes) { if (changes.learningMode) learningMode = changes.learningMode.newValue !== false; });
+  chrome.storage.sync.get(['learningMode', 'licenseActive'], function(d) { learningMode = d.learningMode !== false && d.licenseActive === true; });
+  chrome.storage.onChanged.addListener(function(changes) { if (changes.learningMode) learningMode = changes.learningMode.newValue !== false && isPro; });
 
   
   function attachLearningListener(form) {
