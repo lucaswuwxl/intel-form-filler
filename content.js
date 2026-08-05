@@ -398,7 +398,15 @@ el.addEventListener('blur', function() { learnField(field, el); }, { once: true 
 
   function learnField(field, el) {
     if (!learningMode) return;
-    var val = el.value.trim();
+    var val;
+    if (el.type === 'radio') {
+      var cr = document.querySelector('input[name="' + el.name + '"]:checked');
+      val = cr ? cr.value : '';
+    } else if (el.type === 'checkbox') {
+      val = el.checked ? (el.value || 'checked') : '';
+    } else {
+      val = el.value.trim();
+    }
     if (!val || val.length < 2) return;
     var key = field.label || field.name || field.id || field.placeholder || ('field_' + field.index);
     if (!key) return;
