@@ -498,7 +498,7 @@ function findLabel(el, form) {
     } else {
       val = el.value.trim();
     }
-    if (!val || val.length < 2) return;
+    if (!val || val.length < 2 || val.length > 200) return;
     chrome.storage.sync.get(['profile'], function(d) {
       var profile = d.profile || {};
       if (profile[key] === val) return;
@@ -515,7 +515,7 @@ function findLabel(el, form) {
     var profileVals = Object.values(profile).filter(function(v) { return v && v.length > 0; });
     Object.keys(result).forEach(function(k) {
       var val = result[k];
-      if (!val || val.length < 2) return;
+      if (!val || val.length < 2 || val.length > 200) return;
       if (!profileVals.some(function(pv) { return pv === val; })) {
         // New value - find a good key
         var key = (fields && fields[k]) ? (fields[k].label || fields[k].name || ('field_' + k)) : ('field_' + k);
