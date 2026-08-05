@@ -229,6 +229,7 @@
       } else {
         applyFill(fields, result, form);
         incrementDailyCount();
+      attachLearningListener(form);
         showToast('已填充 ' + Object.keys(result).length + ' 个字段');
       }
     } catch (err) {
@@ -375,6 +376,7 @@ el.addEventListener('blur', function() { learnField(field, el); }, { once: true 
         overlay.remove();
         applyFill(fields, result, form);
         incrementDailyCount();
+      attachLearningListener(form);
         showToast('已填充 ' + keys.length + ' 个字段');
         resolve(true);
       };
@@ -396,20 +398,33 @@ el.addEventListener('blur', function() { learnField(field, el); }, { once: true 
   chrome.storage.sync.get(['learningMode'], function(d) { learningMode = d.learningMode !== false; });
   chrome.storage.onChanged.addListener(function(changes) { if (changes.learningMode) learningMode = changes.learningMode.newValue !== false; });
 
-  function learnField(field, el) {
+  
+  function attachLearningListener(form) {
+    if (!learningMode || !form || form._learningAttached) return;
+    form._learningAttached = true;
+    form.addEventListener('change', function(e) {
+      var el = e.target;
+      if (!el || !el.name) return;
+      if (el.type === 'radio' || el.type === 'checkbox' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.type === 'text' || el.type === 'email' || el.type === 'tel' || el.type === 'url' || el.type === 'number') {
+        learnFieldDirect(el);
+      }
+    });
+  }
+
+  function learnFieldDirect(el) {
     if (!learningMode) return;
+    var key = el.name || el.id || '';
+    if (!key) return;
     var val;
     if (el.type === 'radio') {
       var cr = document.querySelector('input[name="' + el.name + '"]:checked');
-      val = cr ? cr.value : '';
+      val = cr ? cr.value : el.value;
     } else if (el.type === 'checkbox') {
       val = el.checked ? (el.value || 'checked') : '';
     } else {
       val = el.value.trim();
     }
     if (!val || val.length < 2) return;
-    var key = field.label || field.name || field.id || field.placeholder || ('field_' + field.index);
-    if (!key) return;
     chrome.storage.sync.get(['profile'], function(d) {
       var profile = d.profile || {};
       if (profile[key] === val) return;
