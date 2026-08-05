@@ -90,8 +90,8 @@ async function handleCallAI(msg) {
     : '(鏈缃釜浜轰俊鎭?';
 
   const systemPrompt = (msg.aiRecommend
-    ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers.'
-    : 'You are a form-filling assistant. Match profile data to form fields by label or name. If a matching profile entry exists, use it. If not, leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers.');
+    ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers.'
+    : 'You are a form-filling assistant. Match profile data to form fields by label or name. If a matching profile entry exists, use it. All values must be strings. If not, leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers.');
 
   console.log('[AIFF] Fields sent to AI:', fieldDescriptions.slice(0, 500));
   console.log('[AIFF] Fields sent to AI (' + msg.fields.length + '):', fieldDescriptions.slice(0, 800));

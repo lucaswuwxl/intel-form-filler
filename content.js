@@ -351,7 +351,7 @@ function findLabel(el, form) {
         if (inputArr[j].name === field.name && field.name) { el = inputArr[j]; break; }
       }
       if (!el && field.index < inputArr.length) el = inputArr[field.index];
-      console.log('[AIFF] filling field', idx, 'name:', field.name, 'value:', value.slice(0,50));
+      console.log('[AIFF] filling field', idx, 'name:', field.name, 'value:', (typeof value === 'string' ? value.slice(0,50) : String(value).slice(0,50)));
       if (!el) continue;
       if (el.tagName === 'SELECT') {
         el.value = value;
@@ -381,7 +381,7 @@ function findLabel(el, form) {
         }
       } else if (el.type === 'checkbox') {
         // Handle comma-separated values for multi-select checkboxes
-        var vals = value.split(',');
+        var vals = Array.isArray(value) ? value : String(value).split(',');
         var cbs = form.querySelectorAll('input[type="checkbox"][name="' + field.name + '"]');
         for (var vi = 0; vi < vals.length; vi++) {
           var v = vals[vi].trim();
@@ -491,7 +491,7 @@ function findLabel(el, form) {
   function learnFieldDirect(el) {
     if (!learningMode) return;
     var key = el.name || el.id || '';
-    if (!key) return;
+    if (!key || key.indexOf('field_') === 0 || key.indexOf('custom_') === 0) return;
     var val;
     if (el.type === 'radio') {
       var cr = document.querySelector('input[name="' + el.name + '"]:checked');
@@ -508,7 +508,7 @@ function findLabel(el, form) {
     chrome.storage.sync.get(['profile'], function(d) {
       var profile = d.profile || {};
       if (profile[key] === val) return;
-      profile[key] = val;
+      profile[key] = String(val);
       chrome.storage.sync.set({ profile: profile }, function() {
         showToast('已学习: ' + key + ' = ' + val);
       });
@@ -525,8 +525,8 @@ function findLabel(el, form) {
       if (!profileVals.some(function(pv) { return pv === val; })) {
         // New value - find a good key
         var key = (fields && fields[k]) ? (fields[k].label || fields[k].name || ('field_' + k)) : ('field_' + k);
-        if (!profile[key]) {
-          profile[key] = val;
+        if (!profile[key] && key.indexOf('field_') !== 0 && key.indexOf('custom_') !== 0) {
+          profile[key] = String(val);
           learned++;
         }
       }
