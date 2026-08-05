@@ -127,7 +127,7 @@ async function handleCallAI(msg) {
   console.log('[AIFF] Raw (' + content.length + ' chars):', content.slice(0, 400));
 
   // Strip markers and markdown, then find JSON by balanced braces
-  var clean = content.replace(/^\{\{JSON\}\}?\s*/i, '').replace(/\s*\{\{\/JSON\}\}?\s*$/i, '').replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+  var clean = content.replace(/\{\{JSON\}?\}?/gi, '').replace(/\{\{\/JSON\}?\}?/gi, '').replace(/```json\s*/gi, '').replace(/```/g, '').trim();
   var jsonStr = null;
   var s = clean.indexOf('{');
   if (s >= 0) {
