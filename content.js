@@ -272,6 +272,7 @@ function findLabel(el, form) {
         await showPreview(fields, result, form, btn, profile);
       } else {
         applyFill(fields, result, form);
+        autoLearnFromAI(result, profile);
         incrementDailyCount();
       attachLearningListener(form);
         showToast('已填充 ' + Object.keys(result).length + ' 个字段');
@@ -427,6 +428,7 @@ el.addEventListener('blur', function() { learnField(field, el); }, { once: true 
       overlay.querySelector('#aff-confirm').onclick = function() {
         overlay.remove();
         applyFill(fields, result, form);
+        autoLearnFromAI(result, profile);
         incrementDailyCount();
       attachLearningListener(form);
         showToast('已填充 ' + keys.length + ' 个字段');
@@ -489,7 +491,31 @@ el.addEventListener('blur', function() { learnField(field, el); }, { once: true 
       });
     });
   }
-function incrementDailyCount() {
+
+  function autoLearnFromAI(result, profile) {
+    if (!learningMode || !profile) return;
+    var learned = 0;
+    var profileVals = Object.values(profile).filter(function(v) { return v && v.length > 0; });
+    Object.keys(result).forEach(function(k) {
+      var val = result[k];
+      if (!val || val.length < 2) return;
+      if (!profileVals.some(function(pv) { return pv === val; })) {
+        // New value - find a good key
+        var key = 'field_' + k;
+        if (!profile[key]) {
+          profile[key] = val;
+          learned++;
+        }
+      }
+    });
+    if (learned > 0) {
+      chrome.storage.sync.set({ profile: profile }, function() {
+        showToast('\u5df2\u5b66\u4e60 ' + learned + ' \u4e2a AI \u751f\u6210\u5b57\u6bb5');
+      });
+    }
+  }
+
+  function incrementDailyCount() {
     dailyCount++;
     chrome.storage.sync.set({ totalCount: dailyCount });
   }
