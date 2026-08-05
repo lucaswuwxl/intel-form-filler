@@ -85,7 +85,9 @@ async function handleCallAI(msg) {
     ? profileEntries.map(e => '- ' + e[0] + ': ' + e[1]).join('\n')
     : '(未设置个人信息)';
 
-  const systemPrompt = 'You are a form-filling assistant. Output ONLY a JSON object between {{JSON}} and {{/JSON}} markers. Map field index (string) to value (string). Do NOT add any other text. Example: {{JSON}}{"0":"Zhang San","1":"zhangsan@example.com"}{{/JSON}}';
+  const systemPrompt = (msg.aiRecommend
+    ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. Never leave empty string. Output ONLY JSON between {{JSON}} markers. Example: {{JSON}}{"0":"Zhang San","1":"zhangsan@example.com","2":"swimming"}{{/JSON}}'
+    : 'You are a form-filling assistant. Match profile data to form fields by label or name. If a matching profile entry exists, use it. If not, leave empty string. Output ONLY JSON between {{JSON}} markers. Example: {{JSON}}{"0":"Zhang San","1":"zhangsan@example.com","2":""}{{/JSON}}');
 
   console.log('[AIFF] Fields sent to AI:', fieldDescriptions.slice(0, 500));
   console.log('[AIFF] Fields sent to AI (' + msg.fields.length + '):', fieldDescriptions.slice(0, 800));

@@ -408,10 +408,11 @@ function findLabel(el, form) {
         const field = fields[idx];
         if (!field) continue;
         const label = field.label || field.placeholder || field.name || '字段 ' + idx;
-        itemsHtml += '<div class="aff-preview-item">' +
+        itemsHtml += '<label class="aff-preview-item">' +
+          '<input type="checkbox" class="aff-preview-check" data-idx="' + i + '" checked>' +
           '<span class="aff-preview-label">' + escapeHtml(label) + '</span>' +
           '<span class="aff-preview-value">' + escapeHtml(result[idxStr]) + (isFromProfile(result[idxStr]) ? ' <span class="aff-badge aff-badge-profile">档案</span>' : ' <span class="aff-badge aff-badge-ai">AI推荐</span>') + '</span>' +
-          '</div>';
+          '</label>';
       }
       overlay.innerHTML = '<div class="aff-preview">' +
         '<h3>预览填充内容</h3>' + itemsHtml +
