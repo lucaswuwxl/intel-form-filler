@@ -54,7 +54,18 @@
           : '',
       });
     });
-    return fields;
+    // Deduplicate radio/checkbox groups: keep only first of each name
+  var seen = {};
+  var deduped = [];
+  fields.forEach(function(f) {
+    if (f.type === 'radio' || f.type === 'checkbox') {
+      var key = f.type + '_' + f.name;
+      if (seen[key]) return;
+      seen[key] = true;
+    }
+    deduped.push(f);
+  });
+  return deduped;
   }
 
   
@@ -445,7 +456,10 @@ el.addEventListener('blur', function() { learnField(field, el); }, { once: true 
       var cr = document.querySelector('input[name="' + el.name + '"]:checked');
       val = cr ? cr.value : el.value;
     } else if (el.type === 'checkbox') {
-      val = el.checked ? (el.value || 'checked') : '';
+      var cbs = document.querySelectorAll('input[type="checkbox"][name="' + el.name + '"]:checked');
+      var cbVals = [];
+      cbs.forEach(function(c) { cbVals.push(c.value || 'checked'); });
+      val = cbVals.join(',');
     } else {
       val = el.value.trim();
     }
