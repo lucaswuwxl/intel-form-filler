@@ -444,7 +444,7 @@ function findLabel(el, form) {
           }
         });
         applyFill(fields, filtered, form);
-        autoLearnFromAI(filtered, profile, fields);
+        autoLearnFromAI(indexed, profile, fields);
         incrementDailyCount();
       attachLearningListener(form);
         var cnt = Object.keys(filtered).length;
