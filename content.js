@@ -331,21 +331,27 @@ function findLabel(el, form) {
     });
     const nativeInputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     const nativeTextareaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    console.log('[AIFF] applyFill called, result keys:', Object.keys(result), 'fields count:', fields.length);
     const keys = Object.keys(result);
     for (let k = 0; k < keys.length; k++) {
       const idxStr = keys[k];
-      const idx = parseInt(idxStr);
-      if (isNaN(idx) || idx >= fields.length) continue;
-      var field = fields[idx];
-        if (!field) {
-          field = fields.find(function(f) { return f.name === idxStr; });
-        }
+      var idx = parseInt(idxStr);
+      var field;
+      if (isNaN(idx)) {
+        // Named key: find field by name
+        field = fields.find(function(f) { return f.name === idxStr; });
+        if (!field) continue;
+      } else {
+        if (idx >= fields.length) continue;
+        field = fields[idx];
+      }
       const value = result[idxStr];
       let el = null;
       for (let j = 0; j < inputArr.length; j++) {
         if (inputArr[j].name === field.name && field.name) { el = inputArr[j]; break; }
       }
       if (!el && field.index < inputArr.length) el = inputArr[field.index];
+      console.log('[AIFF] filling field', idx, 'name:', field.name, 'value:', value.slice(0,50));
       if (!el) continue;
       if (el.tagName === 'SELECT') {
         el.value = value;
@@ -444,7 +450,7 @@ function findLabel(el, form) {
           }
         });
         applyFill(fields, filtered, form);
-        autoLearnFromAI(indexed, profile, fields);
+        autoLearnFromAI(filtered, profile, fields);
         incrementDailyCount();
       attachLearningListener(form);
         var cnt = Object.keys(filtered).length;
