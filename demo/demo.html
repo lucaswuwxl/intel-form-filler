@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Form Filler — 演示</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f5f5f5;color:#1a1a1a;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:40px 20px}
+  .container{width:100%;max-width:640px}
+  header{text-align:center;margin-bottom:32px}
+  h1{font-size:20px;font-weight:600;color:#111}
+  .sub{font-size:13px;color:#888;margin-top:4px}
+  .card{background:#fff;border:1px solid #e0e0e0;border-radius:10px;padding:28px;margin-bottom:20px}
+  .card h2{font-size:15px;margin-bottom:4px;color:#333}
+  .card .desc{font-size:12px;color:#999;margin-bottom:18px}
+  .field{margin-bottom:16px}
+  .field label{display:block;font-size:12px;color:#777;margin-bottom:5px;font-weight:500}
+  .field input,.field select,.field textarea{width:100%;padding:9px 12px;border:1px solid #ddd;border-radius:6px;font-size:13px;font-family:inherit;outline:none;transition:border-color .15s}
+  .field input:focus,.field select:focus,.field textarea:focus{border-color:#4f46e5}
+  .field textarea{min-height:80px;resize:vertical}
+  .field input[type="radio"],.field input[type="checkbox"]{width:auto;margin-right:6px}
+  .row{display:flex;gap:12px}
+  .row .field{flex:1}
+  .badge{display:inline-block;padding:3px 8px;background:#eef2ff;color:#4f46e5;border-radius:4px;font-size:11px;font-weight:500}
+  .radio-group,.checkbox-group{display:flex;gap:16px;padding-top:4px}
+  .radio-group label,.checkbox-group label{display:flex;align-items:center;gap:4px;font-size:13px;color:#333;font-weight:400;cursor:pointer}
+  .demo-notice{background:#fefce8;border:1px solid #fde68a;border-radius:8px;padding:14px 18px;margin-bottom:20px;font-size:12px;color:#92400e;line-height:1.6}
+  .demo-notice strong{color:#78350f}
+  footer{text-align:center;font-size:11px;color:#bbb;margin-top:20px}
+  .custom-row-demo{display:flex;gap:12px;align-items:flex-end;margin-bottom:12px}
+  .custom-row-demo .field{flex:1}
+  .btn{padding:8px 16px;border-radius:6px;font-size:12px;font-weight:500;cursor:pointer;border:1px solid #ddd;background:#fff;color:#333;font-family:inherit}
+  .btn:hover{background:#f5f5f5}
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+<h1>AI Form Filler 演示页面</h1>
+<p class="sub">鼠标悬停表单 → 点击 AI 填充按钮 → 一键完成</p>
+</header>
+
+<div class="demo-notice">
+<strong>提示：</strong>安装 AI Form Filler 插件后，鼠标移到任意表单上，右侧会出现 <strong>AI 填充</strong> 按钮。预览时会标注字段来源：<span style="display:inline-block;padding:0 5px;border-radius:3px;font-size:10px;background:#1a3a2a;color:#6fcf8f;margin:0 2px">档案</span> 来自预设信息，<span style="display:inline-block;padding:0 5px;border-radius:3px;font-size:10px;background:#2a2a4a;color:#8f9fcf;margin:0 2px">AI推荐</span> 由 AI 智能生成。<br>
+快捷键 <strong>Ctrl+Shift+F</strong> 可在 <code>chrome://extensions/shortcuts</code> 自定义。
+</div>
+
+<!-- 1. 基础信息 -->
+<div class="card">
+<h2>基础信息 <span class="badge">姓名/邮箱/手机/公司</span></h2>
+<p class="desc">最常见的注册表单字段</p>
+<form>
+<div class="row">
+<div class="field"><label for="name">姓名 *</label><input type="text" id="name" name="name" placeholder="请输入姓名" required></div>
+<div class="field"><label for="email">邮箱 *</label><input type="email" id="email" name="email" placeholder="请输入邮箱" required></div>
+</div>
+<div class="row">
+<div class="field"><label for="phone">手机号</label><input type="tel" id="phone" name="phone" placeholder="请输入手机号"></div>
+<div class="field"><label for="company">公司</label><input type="text" id="company" name="company" placeholder="请输入公司名称"></div>
+</div>
+<div class="field"><label for="position">职位</label><input type="text" id="position" name="position" placeholder="请输入职位"></div>
+</form>
+</div>
+
+<!-- 2. 高级字段 -->
+<div class="card">
+<h2>高级字段 <span class="badge">日期/数字/密码/下拉/单选/多选</span></h2>
+<p class="desc">覆盖更多表单控件类型</p>
+<form>
+<div class="row">
+<div class="field"><label for="birthday">出生日期</label><input type="date" id="birthday" name="birthday"></div>
+<div class="field"><label for="age">年龄</label><input type="number" id="age" name="age" min="1" max="120" placeholder="18"></div>
+</div>
+<div class="field"><label for="password">设置密码</label><input type="password" id="password" name="password" placeholder="至少 8 位"></div>
+<div class="field">
+<label for="gender">性别</label>
+<select id="gender" name="gender"><option value="">请选择</option><option value="male">男</option><option value="female">女</option><option value="other">其他</option></select>
+</div>
+<div class="field">
+<label>学历</label>
+<div class="radio-group">
+<label><input type="radio" name="education" value="bachelor"> 本科</label>
+<label><input type="radio" name="education" value="master"> 硕士</label>
+<label><input type="radio" name="education" value="phd"> 博士</label>
+</div>
+</div>
+<div class="field">
+<label>技能标签</label>
+<div class="checkbox-group">
+<label><input type="checkbox" name="skill" value="python"> Python</label>
+<label><input type="checkbox" name="skill" value="js"> JavaScript</label>
+<label><input type="checkbox" name="skill" value="go"> Go</label>
+<label><input type="checkbox" name="skill" value="rust"> Rust</label>
+</div>
+</div>
+</form>
+</div>
+
+<!-- 3. 地址 -->
+<div class="card">
+<h2>收货地址 <span class="badge">地址/网站/微信/国家</span></h2>
+<p class="desc">电商和物流场景</p>
+<form>
+<div class="field"><label for="address">详细地址 *</label><textarea id="address" name="address" placeholder="省/市/区/街道..." required></textarea></div>
+<div class="row">
+<div class="field"><label for="website">个人网站</label><input type="url" id="website" name="website" placeholder="https://..."></div>
+<div class="field"><label for="wechat">微信号</label><input type="text" id="wechat" name="wechat" placeholder="wxid_..."></div>
+</div>
+<div class="field">
+<label for="country">国家/地区</label>
+<select id="country" name="country"><option value="">请选择</option><option value="cn">中国</option><option value="us">美国</option><option value="jp">日本</option><option value="uk">英国</option></select>
+</div>
+</form>
+</div>
+
+<!-- 4. 自定义字段 -->
+<div class="card">
+<h2>自定义字段 <span class="badge">动态添加任意键值对</span></h2>
+<p class="desc">点击"添加字段"创建任意输入框，模拟含自定义信息的表单</p>
+<form>
+<div id="dynamicFields"></div>
+<button type="button" id="addFieldBtn" class="btn">+ 添加字段</button>
+</form>
+</div>
+
+<footer>AI Form Filler — 不收集你的数据，用你自己的 API Key</footer>
+</div>
+
+<script>
+(function() {
+  var container = document.getElementById('dynamicFields');
+  var addBtn = document.getElementById('addFieldBtn');
+  var counter = 0;
+
+  function addRow(label, placeholder) {
+    var row = document.createElement('div');
+    row.className = 'custom-row-demo';
+    var id = 'custom_' + (++counter);
+    row.innerHTML =
+      '<div class="field"><label for="' + id + '">' + (label || '字段 ' + counter) + '</label>' +
+      '<input type="text" id="' + id + '" name="' + id + '" placeholder="' + (placeholder || '输入值...') + '"></div>' +
+      '<button type="button" class="btn" style="color:#df4a4a;border-color:#fecaca;flex-shrink:0" onclick="this.parentElement.remove()">删除</button>';
+    container.appendChild(row);
+  }
+
+  addBtn.addEventListener('click', function() {
+    var label = prompt('字段名（如：身份证号、GitHub）：');
+    if (!label) return;
+    addRow(label, '请输入' + label);
+  });
+
+  addRow('GitHub', 'https://github.com/...');
+  addRow('LinkedIn', 'https://linkedin.com/in/...');
+  addRow('个人简介', '一段简短的个人介绍...');
+})();
+</script>
+</body>
+</html>

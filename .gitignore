@@ -1,0 +1,7 @@
+﻿proxy/
+__pycache__/
+*.pyc
+.env
+*.zip
+temp_*.py
+bug_fix*.py

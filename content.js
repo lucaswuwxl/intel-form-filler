@@ -1,0 +1,431 @@
+// ===== AI Form Filler Content Script =====
+(() => {
+  'use strict';
+
+  let currentBtn = null;
+  let activeForm = null;
+  let hideTimer = null;
+  var attachedContainers = new WeakSet();
+  let isEnabled = true;
+  let dailyCount = 0;
+  let previewMode = true;
+
+  function loadSettings() {
+    chrome.storage.sync.get(
+      ['enabled', 'totalCount', 'previewMode'],
+      (data) => {
+        isEnabled = data.enabled !== false;
+        previewMode = data.previewMode !== false;
+        dailyCount = data.totalCount || 0;
+      }
+    );
+  }
+  loadSettings();
+
+  chrome.storage.onChanged.addListener((changes) => {
+    if (changes.enabled) isEnabled = changes.enabled.newValue !== false;
+    
+    
+    if (changes.previewMode) previewMode = changes.previewMode.newValue !== false;
+  });
+
+  function extractFields(form) {
+    const fields = [];
+    const inputs = form.querySelectorAll(
+      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select'
+    );
+    inputs.forEach((el, idx) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 20 && rect.height < 20) return;
+      const label = findLabel(el, form);
+      fields.push({
+        index: idx,
+        tag: el.tagName.toLowerCase(),
+        type: el.type || '',
+        name: el.name || '',
+        id: el.id || '',
+        placeholder: el.placeholder || '',
+        label: label,
+        required: el.required || false,
+        options: el.tagName === 'SELECT'
+          ? Array.from(el.options).map(o => o.text).join(', ')
+          : '',
+      });
+    });
+    return fields;
+  }
+
+  function findLabel(el, form) {
+    if (el.id) {
+      const label = form.querySelector('label[for="' + el.id + '"]');
+      if (label) return label.textContent.trim();
+    }
+    let parent = el.parentElement;
+    while (parent && parent !== form) {
+      if (parent.tagName === 'LABEL') return parent.textContent.replace(el.value || '', '').trim();
+      parent = parent.parentElement;
+    }
+    const prev = el.previousElementSibling;
+    if (prev && prev.tagName === 'LABEL') return prev.textContent.trim();
+    const aria = el.getAttribute('aria-label');
+    if (aria) return aria.trim();
+    return '';
+  }
+
+  function createButton(form) {
+    const btn = document.createElement('div');
+    btn.className = 'aff-btn';
+    btn.innerHTML = '<span class="aff-icon">\u2728</span> AI \u586b\u5145';
+    btn.title = 'AI \u667a\u80fd\u586b\u5145\u6b64\u8868\u5355';
+    btn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      await handleFill(form, btn);
+    });
+
+    btn.addEventListener('mouseenter', () => {
+      clearTimeout(hideTimer);
+    });
+
+    btn.addEventListener('mouseleave', (e) => {
+      if (activeForm && activeForm.contains(e.relatedTarget)) return;
+      scheduleHide();
+    });
+    document.body.appendChild(btn);
+    positionButton(btn, form);
+    return btn;
+  }
+
+  function positionButton(btn, form) {
+    const rect = form.getBoundingClientRect();
+    btn.style.top = (rect.top + window.scrollY - 2) + 'px';
+    btn.style.left = (rect.right + window.scrollX + 8) + 'px';
+  }
+
+  function showButtonForForm(form) {
+    if (!isEnabled) return;
+    clearTimeout(hideTimer);
+    if (currentBtn) { currentBtn.remove(); currentBtn = null; }
+    ensureListeners(form);
+    const fields = extractFields(form);
+    if (fields.length === 0) return;
+    currentBtn = createButton(form);
+    activeForm = form;
+    currentBtn.classList.add('aff-visible');
+  }
+
+  function hideButton() {
+    clearTimeout(hideTimer);
+    if (currentBtn) {
+      currentBtn.classList.remove('aff-visible');
+      var btn = currentBtn;
+      currentBtn = null;
+      setTimeout(() => {
+        btn.remove();
+      }, 200);
+    }
+    activeForm = null;
+  }
+
+  function scheduleHide() {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(hideButton, 120);
+  }
+
+  function ensureListeners(container) {
+    if (attachedContainers.has(container)) return;
+    attachedContainers.add(container);
+    container.addEventListener('mouseleave', function(e) {
+      if (currentBtn && currentBtn.contains(e.relatedTarget)) return;
+      scheduleHide();
+    });
+  }
+
+  // Per-form mouseenter/mouseleave — clean and predictable
+  function attachToForm(form) {
+    attachedContainers.add(form);
+    form.addEventListener('mouseenter', () => {
+      if (!isEnabled) return;
+      if (activeForm === form) return;
+      hideButton();
+      showButtonForForm(form);
+    });
+    form.addEventListener('mouseleave', (e) => {
+      if (currentBtn && currentBtn.contains(e.relatedTarget)) return;
+      scheduleHide();
+    });
+  }
+
+  document.querySelectorAll('form').forEach(attachToForm);
+
+  function findFormContainer(input) {
+    var el = input.parentElement;
+    while (el && el !== document.body && el !== document.documentElement) {
+      var count = el.querySelectorAll('input:not([type="hidden"]), textarea, select').length;
+      if (count >= 2) return el;
+      var cls = (el.className || '').toString().toLowerCase();
+      if (/login|sign|form|register|auth|account|modal/.test(cls) && count >= 1) return el;
+      el = el.parentElement;
+    }
+    return document.body;
+  }
+
+  document.addEventListener('focusin', function(e) {
+    if (!isEnabled) return;
+    if (activeForm && activeForm.contains(e.target)) return;
+    var input = e.target.closest('input, textarea, select');
+    if (!input) return;
+    var t = input.type;
+    if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'reset') return;
+    var container = input.closest('form');
+    if (!container) container = findFormContainer(input);
+    if (!container || container === activeForm) return;
+    hideButton();
+    showButtonForForm(container);
+  });
+
+  let scrollTicking = false;
+  window.addEventListener('scroll', () => {
+    if (!scrollTicking) {
+      requestAnimationFrame(() => {
+        if (currentBtn && activeForm) positionButton(currentBtn, activeForm);
+        scrollTicking = false;
+      });
+      scrollTicking = true;
+    }
+  }, { passive: true });
+
+  window.addEventListener('resize', () => {
+    if (currentBtn && activeForm) positionButton(currentBtn, activeForm);
+  });
+
+  // ===== AI Fill Logic =====
+  async function handleFill(form, btn) {
+    
+    const fields = extractFields(form);
+    if (fields.length === 0) {
+      showToast('未检测到可填充的表单字段', true);
+      return;
+    }
+    btn.classList.add('aff-loading');
+    btn.innerHTML = '<span class="aff-spinner"></span> 识别字段...';
+    var loadingStage = setTimeout(function() {
+      if (btn.classList.contains('aff-loading')) btn.innerHTML = '<span class="aff-spinner"></span> AI 生成中...';
+    }, 400);
+    try {
+      const storage = await chrome.storage.sync.get(['profile','apiEndpoint','apiKey','apiModel']);
+     if ((!storage.apiKey || !storage.apiEndpoint)) {
+        showToast('请先在扩展设置中配置 API Key，或开启代理模式（免费使用）', true);
+        return;
+      }
+      const profile = storage.profile || {};
+      const result = await callAI(storage, fields, profile);
+      if (!result || Object.keys(result).length === 0) {
+        showToast('AI 未返回有效结果，请重试', true);
+        return;
+      }
+      if (previewMode) {
+        await showPreview(fields, result, form, btn, profile);
+      } else {
+        applyFill(fields, result, form);
+        incrementDailyCount();
+        showToast('已填充 ' + Object.keys(result).length + ' 个字段');
+      }
+    } catch (err) {
+      console.error('AI Form Filler error:', err);
+      showToast('填充失败: ' + (err.message || '未知错误'), true);
+    } finally {
+      clearTimeout(loadingStage);
+      btn.classList.remove('aff-loading');
+      btn.innerHTML = '<span class="aff-icon">\u2728</span> AI \u586b\u5145';
+    }
+  }
+
+  async function callAI(storage, fields, profile) {
+    return new Promise(function(resolve, reject) {
+      function doSend() {
+        chrome.runtime.sendMessage({
+          type: 'callAI',
+          apiEndpoint: storage.apiEndpoint,
+          apiKey: storage.apiKey,
+          apiModel: storage.apiModel,
+          fields: fields,
+          profile: profile,
+        }, function(response) {
+          var err = chrome.runtime.lastError;
+          if (err) {
+            // Context invalidated - extension was reloaded, just ask user to refresh
+            if (err.message && err.message.indexOf('context invalidated') !== -1) {
+              showToast('插件已更新，请刷新页面后重试 (F5)', true);
+              reject(new Error('Extension reloaded. Please refresh the page.'));
+            } else {
+              reject(new Error(err.message));
+            }
+          } else if (response && response.error) {
+            reject(new Error(response.error));
+          } else if (response && response.result) {
+            resolve(response.result);
+          } else {
+            reject(new Error('AI 调用返回异常'));
+          }
+        });
+      }
+      doSend();
+    });
+  }
+
+  function applyFill(fields, result, form) {
+    const allInputs = form.querySelectorAll(
+      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select'
+    );
+    const inputArr = Array.from(allInputs).filter(function(el) {
+      const rect = el.getBoundingClientRect();
+      return rect.width >= 20 || rect.height >= 20;
+    });
+    const nativeInputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    const nativeTextareaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    const keys = Object.keys(result);
+    for (let k = 0; k < keys.length; k++) {
+      const idxStr = keys[k];
+      const idx = parseInt(idxStr);
+      if (isNaN(idx) || idx >= fields.length) continue;
+      const field = fields[idx];
+      const value = result[idxStr];
+      let el = null;
+      for (let j = 0; j < inputArr.length; j++) {
+        if (inputArr[j].name === field.name && field.name) { el = inputArr[j]; break; }
+      }
+      if (!el && field.index < inputArr.length) el = inputArr[field.index];
+      if (!el) continue;
+      if (el.tagName === 'SELECT') {
+        el.value = value;
+        if (el.value !== value) {
+          var opts = el.options;
+          for (var oi = 0; oi < opts.length; oi++) {
+            if (opts[oi].text.trim() === value || opts[oi].textContent.trim() === value) {
+              el.value = opts[oi].value;
+              break;
+            }
+          }
+        }
+      } else if (el.tagName === 'TEXTAREA') {
+        nativeTextareaSetter.call(el, value);
+      } else {
+        nativeInputSetter.call(el, value);
+      }
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      el.classList.add('aff-filled');
+      el.addEventListener('animationend', function() { el.classList.remove('aff-filled'); }, { once: true });
+    }
+  }
+
+  function showPreview(fields, result, form, btn, profile) {
+    return new Promise(function(resolve) {
+      const overlay = document.createElement('div');
+      overlay.className = 'aff-preview-overlay';
+      let itemsHtml = '';
+      const keys = Object.keys(result);
+      var profileValues = profile ? Object.values(profile).filter(function(v) { return v && v.length > 0; }) : [];
+      function isFromProfile(value) {
+        if (!value || !profileValues.length) return false;
+        return profileValues.some(function(pv) { return pv === value; });
+      }
+      for (let i = 0; i < keys.length; i++) {
+        const idxStr = keys[i];
+        const idx = parseInt(idxStr);
+        const field = fields[idx];
+        if (!field) continue;
+        const label = field.label || field.placeholder || field.name || '字段 ' + idx;
+        itemsHtml += '<div class="aff-preview-item">' +
+          '<span class="aff-preview-label">' + escapeHtml(label) + '</span>' +
+          '<span class="aff-preview-value">' + escapeHtml(result[idxStr]) + (isFromProfile(result[idxStr]) ? ' <span class="aff-badge aff-badge-profile">档案</span>' : ' <span class="aff-badge aff-badge-ai">AI推荐</span>') + '</span>' +
+          '</div>';
+      }
+      overlay.innerHTML = '<div class="aff-preview">' +
+        '<h3>预览填充内容</h3>' + itemsHtml +
+        '<div class="aff-preview-actions">' +
+        '<button id="aff-cancel">取消</button>' +
+        '<button id="aff-confirm" class="aff-primary">确认填充</button>' +
+        '</div></div>';
+      document.body.appendChild(overlay);
+      overlay.querySelector('#aff-cancel').onclick = function() {
+        overlay.remove();
+        btn.classList.remove('aff-loading');
+        btn.innerHTML = '<span class="aff-icon">✨</span> AI 填充';
+        resolve(false);
+      };
+      overlay.querySelector('#aff-confirm').onclick = function() {
+        overlay.remove();
+        applyFill(fields, result, form);
+        incrementDailyCount();
+        showToast('已填充 ' + keys.length + ' 个字段');
+        resolve(true);
+      };
+      overlay.addEventListener('click', function(e) {
+        if (e.target === overlay) {
+          overlay.remove();
+          btn.classList.remove('aff-loading');
+          btn.innerHTML = '<span class="aff-icon">✨</span> AI 填充';
+          resolve(false);
+        }
+      });
+    });
+  }
+
+
+  function incrementDailyCount() {
+    dailyCount++;
+    chrome.storage.sync.set({ totalCount: dailyCount });
+  }
+function showToast(msg, isError) {
+    const toast = document.createElement('div');
+    toast.className = 'aff-toast' + (isError ? ' aff-error' : '');
+    toast.textContent = msg;
+    document.body.appendChild(toast);
+    setTimeout(function() { toast.remove(); }, 2500);
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  
+  // Keyboard shortcut handler
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.type === 'triggerFill') {
+      var form = activeForm || document.querySelector('form');
+      if (!form) {
+        showToast('未检测到表单，请先点击表单区域', true);
+        sendResponse({ ok: false });
+        return;
+      }
+      var btn = currentBtn;
+      if (!btn) {
+        showButtonForForm(form);
+        setTimeout(function() {
+          if (currentBtn) handleFill(form, currentBtn);
+        }, 150);
+      } else {
+        handleFill(form, btn);
+      }
+      sendResponse({ ok: true });
+    }
+  });
+
+const observer = new MutationObserver(function(mutations) {
+    mutations.forEach(function(m) {
+      m.addedNodes.forEach(function(node) {
+        if (node.nodeType === 1) {
+          if (node.tagName === 'FORM') attachToForm(node);
+          if (node.querySelectorAll) {
+            node.querySelectorAll('form').forEach(attachToForm);
+          }
+        }
+      });
+    });
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+})();

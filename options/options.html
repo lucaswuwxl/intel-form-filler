@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Form Filler 设置</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<div class="container">
+<header><h1>&#10024; AI 填表助手 — 设置</h1></header>
+
+<section class="section">
+<h2>API 配置</h2>
+<p class="desc">支持所有 OpenAI 兼容 API（OpenAI / 百炼 / DeepSeek / 通义千问 等）</p>
+<div class="field">
+<label for="apiEndpoint">API 地址</label>
+<input type="text" id="apiEndpoint" placeholder="https://api.openai.com/v1/chat/completions">
+<span class="hint">OpenAI 兼容的 chat completions 端点</span>
+</div>
+<div class="field">
+<label for="apiKey">API Key</label>
+<div class="input-row">
+<input type="password" id="apiKey" placeholder="sk-...">
+<button id="toggleKey" class="btn-sm">&#128065;</button>
+</div>
+</div>
+<div class="field">
+<label for="apiModel">模型名称</label>
+<input type="text" id="apiModel" placeholder="gpt-4o-mini">
+<span class="hint">推荐 gpt-4o-mini（便宜且足够用）或 qwen-turbo（百炼）</span>
+</div>
+<div class="field">
+<button id="testApiBtn" class="btn btn-secondary">测试连接</button>
+<span id="testResult" class="test-result"></span>
+</div>
+</section>
+
+<section class="section">
+<h2>个人信息档案</h2>
+<p class="desc">AI 会根据这些信息智能匹配表单字段。支持任意自定义字段。</p>
+
+<div class="field"><label for="profileName">姓名</label><input type="text" id="profileName" placeholder="张三"></div>
+<div class="field"><label for="profileEmail">邮箱</label><input type="email" id="profileEmail" placeholder="zhangsan@example.com"></div>
+<div class="field"><label for="profilePhone">手机号</label><input type="tel" id="profilePhone" placeholder="13800138000"></div>
+<div class="field"><label for="profileCompany">公司</label><input type="text" id="profileCompany" placeholder="某某科技有限公司"></div>
+<div class="field"><label for="profilePosition">职位</label><input type="text" id="profilePosition" placeholder="软件工程师"></div>
+<div class="field"><label for="profileAddress">地址</label><input type="text" id="profileAddress" placeholder="北京市朝阳区..."></div>
+<div class="field"><label for="profileWebsite">个人网站</label><input type="url" id="profileWebsite" placeholder="https://..."></div>
+<div class="field"><label for="profileWechat">微信号</label><input type="text" id="profileWechat" placeholder="wxid_..."></div>
+
+<div class="section-divider">
+  <span>自定义字段</span>
+  <button id="addCustomBtn" class="btn-sm btn-add">+ 添加</button>
+</div>
+<div id="customFields"></div>
+</section>
+
+
+<section class="section">
+<h2>行为设置</h2>
+
+<div class="field"><label class="checkbox-label"><input type="checkbox" id="previewMode" checked> 填充前预览（推荐开启）</label></div>
+</section>
+
+<div class="actions">
+<button id="saveBtn" class="btn btn-primary">保存设置</button>
+<span id="saveMsg" class="save-msg"></span>
+</div>
+
+<footer>
+<p>AI Form Filler v1.1 — 支持自定义字段</p>
+</footer>
+</div>
+<script src="options.js"></script>
+</body>
+</html>

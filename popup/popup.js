@@ -1,0 +1,67 @@
+'use strict';
+
+document.addEventListener('DOMContentLoaded', () => {
+  const d = document.getElementById('statusDot');
+  const t = document.getElementById('statusText');
+  const u = document.getElementById('usageText');
+  const tb = document.getElementById('toggleBtn');
+  const ob = document.getElementById('optionsBtn');
+  const ps = document.getElementById('previewStatus');
+  const as = document.getElementById('apiStatus');
+  const pf = document.getElementById('profileStatus');
+
+  function loadShortcut() {
+    chrome.commands.getAll(function(cmds) {
+      var fillCmd = cmds.find(function(c) { return c.name === 'ai-fill'; });
+      if (fillCmd && fillCmd.shortcut) {
+        var keys = fillCmd.shortcut.split('+');
+        var html = keys.map(function(k) { return '<kbd>' + k.trim() + '</kbd>'; }).join(' + ');
+        var el = document.getElementById('shortcutKeys');
+        if (el) el.innerHTML = html;
+      }
+    });
+  }
+
+  function refresh() {
+    loadShortcut();
+    var shortcutEl = document.querySelector('.shortcut-hint');
+    if (shortcutEl) shortcutEl.title = '修改快捷键后需刷新已打开的页面才能生效';
+    chrome.runtime.sendMessage({ type: 'getStatus' }, (data) => {
+      if (data.enabled) {
+        d.classList.remove('disabled');
+        t.textContent = '已启用';
+        tb.textContent = '暂停';
+        tb.classList.add('btn-primary');
+      } else {
+        d.classList.add('disabled');
+        t.textContent = '已暂停';
+        tb.textContent = '启用';
+        tb.classList.remove('btn-primary');
+      }
+      u.textContent = (data.dailyCount || 0) + ' 次';
+      ps.textContent = data.previewMode ? '开启' : '关闭';
+    });
+
+    chrome.storage.sync.get(['apiKey', 'apiEndpoint', 'profile'], (d2) => {
+      const hasApi = !!(d2.apiKey && d2.apiEndpoint);
+      as.textContent = hasApi ? '已配置' : '未配置';
+      as.className = hasApi ? '' : 'muted';
+      const profile = d2.profile || {};
+      const count = Object.values(profile).filter(v => v).length;
+      pf.textContent = count + ' 个字段';
+    });
+  }
+
+  refresh();
+
+  tb.addEventListener('click', () => {
+    chrome.storage.sync.get(['enabled'], (data) => {
+      chrome.storage.sync.set({ enabled: data.enabled !== false }, refresh);
+    });
+  });
+
+  document.getElementById('shortcutLink').addEventListener('click', function(e) { e.preventDefault(); chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }); });
+  ob.addEventListener('click', () => {
+    chrome.runtime.openOptionsPage();
+  });
+});

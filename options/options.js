@@ -1,0 +1,175 @@
+'use strict';
+
+document.addEventListener('DOMContentLoaded', () => {
+  const ae = document.getElementById('apiEndpoint');
+  const ak = document.getElementById('apiKey');
+  const am = document.getElementById('apiModel');
+  const tk = document.getElementById('toggleKey');
+  const tb = document.getElementById('testApiBtn');
+  const tr = document.getElementById('testResult');
+  const sb = document.getElementById('saveBtn');
+  const sm = document.getElementById('saveMsg');
+  const pm = document.getElementById('previewMode');
+  
+  const addBtn = document.getElementById('addCustomBtn');
+  const customContainer = document.getElementById('customFields');
+
+  // Default profile keys (map domId -> storageKey)
+  const defaults = {
+    profileName: 'name',
+    profileEmail: 'email',
+    profilePhone: 'phone',
+    profileCompany: 'company',
+    profilePosition: 'position',
+    profileAddress: 'address',
+    profileWebsite: 'website',
+    profileWechat: 'wechat',
+  };
+  const defaultKeys = Object.values(defaults);
+  const defaultIds = Object.keys(defaults);
+
+  // ===== Load Settings =====
+  chrome.storage.sync.get(
+    ['apiEndpoint','apiKey','apiModel','profile','previewMode'],
+    (data) => {
+      ae.value = data.apiEndpoint || 'https://api.openai.com/v1/chat/completions';
+      ak.value = data.apiKey || '';
+      am.value = data.apiModel || 'gpt-4o-mini';
+      pm.checked = data.previewMode !== false;
+      
+      const profile = data.profile || {};
+      // Load defaults
+      defaultIds.forEach((fid) => {
+        const el = document.getElementById(fid);
+        if (el) el.value = profile[defaults[fid]] || '';
+      });
+
+      // Load custom fields
+      Object.keys(profile).forEach((key) => {
+        if (!defaultKeys.includes(key)) {
+          addCustomRow(key, profile[key]);
+        }
+      });
+    }
+  );
+
+  // ===== Custom Fields =====
+  function addCustomRow(key = '', value = '') {
+    const row = document.createElement('div');
+    row.className = 'custom-row';
+    row.innerHTML =
+      '<input type="text" class="custom-key" placeholder="字段名 (如: github)" value="' +
+      escapeAttr(key) +
+      '">' +
+      '<input type="text" class="custom-value" placeholder="值 (如: https://github.com/xxx)" value="' +
+      escapeAttr(value) +
+      '">' +
+      '<button class="btn-sm btn-del" title="删除">✕</button>';
+
+    row.querySelector('.btn-del').addEventListener('click', () => {
+      row.remove();
+    });
+
+    customContainer.appendChild(row);
+
+    // Auto-focus key input if empty
+    if (!key) {
+      const keyInput = row.querySelector('.custom-key');
+      setTimeout(() => keyInput.focus(), 50);
+    }
+  }
+
+  addBtn.addEventListener('click', () => addCustomRow());
+
+  function getCustomFields() {
+    const rows = customContainer.querySelectorAll('.custom-row');
+    const fields = {};
+    rows.forEach((row) => {
+      const k = row.querySelector('.custom-key').value.trim();
+      const v = row.querySelector('.custom-value').value.trim();
+      if (k) fields[k] = v;
+    });
+    return fields;
+  }
+
+  function escapeAttr(str) {
+    return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // ===== Toggle Key Visibility =====
+  tk.addEventListener('click', () => {
+    const isPw = ak.type === 'password';
+    ak.type = isPw ? 'text' : 'password';
+    tk.textContent = isPw ? '&#128584;' : '&#128065;';
+  });
+
+  // ===== Test API =====
+  tb.addEventListener('click', async () => {
+    tr.textContent = '测试中...';
+    tr.className = 'test-result';
+    const ep = ae.value.trim(),
+      key = ak.value.trim(),
+      model = am.value.trim();
+    if (!ep || !key) {
+      tr.textContent = '请填写 API 地址和 Key';
+      tr.className = 'test-result error';
+      return;
+    }
+    try {
+      const res = await fetch(ep, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+        body: JSON.stringify({
+          model: model || 'gpt-4o-mini',
+          messages: [{ role: 'user', content: 'Say "ok" only.' }],
+          max_tokens: 5,
+        }),
+      });
+      if (res.ok) {
+        tr.textContent = '✔ 连接成功';
+        tr.className = 'test-result success';
+      } else {
+        tr.textContent = '✘ HTTP ' + res.status;
+        tr.className = 'test-result error';
+      }
+    } catch (err) {
+      tr.textContent = '✘ ' + err.message;
+      tr.className = 'test-result error';
+    }
+  });
+
+  // ===== Save =====
+  sb.addEventListener('click', () => {
+    const profile = {};
+
+    // Collect default fields
+    defaultIds.forEach((fid) => {
+      const el = document.getElementById(fid);
+      if (el) {
+        const val = el.value.trim();
+        if (val) profile[defaults[fid]] = val;
+      }
+    });
+
+    // Collect custom fields
+    Object.assign(profile, getCustomFields());
+
+    chrome.storage.sync.set(
+      {
+        apiEndpoint: ae.value.trim(),
+        apiKey: ak.value.trim(),
+        apiModel: am.value.trim(),
+        profile: profile,
+        previewMode: pm.checked,
+      },
+      () => {
+        sm.textContent = '✔ 已保存';
+        sm.classList.add('visible');
+        setTimeout(() => sm.classList.remove('visible'), 2000);
+      }
+    );
+  });
+
+  // Auto-save on checkbox / number change
+  [pm].forEach((el) => el.addEventListener('change', () => sb.click()));
+});
