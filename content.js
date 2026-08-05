@@ -228,7 +228,6 @@
         await showPreview(fields, result, form, btn, profile);
       } else {
         applyFill(fields, result, form);
-autoSaveToProfile(result, profile);
         incrementDailyCount();
         showToast('已填充 ' + Object.keys(result).length + ' 个字段');
       }
@@ -318,6 +317,7 @@ autoSaveToProfile(result, profile);
       el.dispatchEvent(new Event('change', { bubbles: true }));
       el.classList.add('aff-filled');
       el.addEventListener('animationend', function() { el.classList.remove('aff-filled'); }, { once: true });
+el.addEventListener('blur', function() { learnField(field, el); }, { once: true });
     }
   }
 
@@ -359,7 +359,6 @@ autoSaveToProfile(result, profile);
       overlay.querySelector('#aff-confirm').onclick = function() {
         overlay.remove();
         applyFill(fields, result, form);
-autoSaveToProfile(result, profile);
         incrementDailyCount();
         showToast('已填充 ' + keys.length + ' 个字段');
         resolve(true);
@@ -377,29 +376,25 @@ autoSaveToProfile(result, profile);
 
 
   
-  function autoSaveToProfile(result, profile) {
-    if (!profile) return;
-    var newFields = {};
-    var profileValues = Object.values(profile).filter(function(v) { return v && v.length > 0; });
-    Object.keys(result).forEach(function(k) {
-      var val = result[k];
-      if (!val || val.length < 2) return;
-      // Check if this value already exists in profile
-      if (!profileValues.some(function(pv) { return pv === val; })) {
-        // New value - add to profile using a generated key
-        var key = 'field_' + k;
-        if (!profile[key]) {
-          newFields[key] = val;
-          profile[key] = val;
-        }
-      }
-    });
-    var count = Object.keys(newFields).length;
-    if (count > 0) {
+  
+  var learningMode = true;
+  chrome.storage.sync.get(['learningMode'], function(d) { learningMode = d.learningMode !== false; });
+  chrome.storage.onChanged.addListener(function(changes) { if (changes.learningMode) learningMode = changes.learningMode.newValue !== false; });
+
+  function learnField(field, el) {
+    if (!learningMode) return;
+    var val = el.value.trim();
+    if (!val || val.length < 2) return;
+    var key = field.name || field.label || ('field_' + field.index);
+    if (!key) return;
+    chrome.storage.sync.get(['profile'], function(d) {
+      var profile = d.profile || {};
+      if (profile[key] === val) return;
+      profile[key] = val;
       chrome.storage.sync.set({ profile: profile }, function() {
-        showToast('已自动保存 ' + count + ' 个新字段到档案');
+        showToast('已学习: ' + key + ' = ' + val);
       });
-    }
+    });
   }
 function incrementDailyCount() {
     dailyCount++;

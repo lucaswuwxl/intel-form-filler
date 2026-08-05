@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const tr = document.getElementById('testResult');
   const sb = document.getElementById('saveBtn');
   const sm = document.getElementById('saveMsg');
+  const lm = document.getElementById('learningMode');
   const pm = document.getElementById('previewMode');
   
   const addBtn = document.getElementById('addCustomBtn');
@@ -30,11 +31,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ===== Load Settings =====
   chrome.storage.sync.get(
-    ['apiEndpoint','apiKey','apiModel','profile','previewMode'],
+    ['apiEndpoint','apiKey','apiModel','profile','previewMode','learningMode'],
     (data) => {
       ae.value = data.apiEndpoint || 'https://api.openai.com/v1/chat/completions';
       ak.value = data.apiKey || '';
       am.value = data.apiModel || 'gpt-4o-mini';
+      lm.checked = data.learningMode !== false;
       pm.checked = data.previewMode !== false;
       
       const profile = data.profile || {};
@@ -161,6 +163,7 @@ document.addEventListener('DOMContentLoaded', () => {
         apiKey: ak.value.trim(),
         apiModel: am.value.trim(),
         profile: profile,
+        learningMode: lm.checked,
         previewMode: pm.checked,
       },
       () => {
