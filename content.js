@@ -256,7 +256,7 @@ function findLabel(el, form) {
       if (btn.classList.contains('aff-loading')) btn.innerHTML = '<span class="aff-spinner"></span> AI 生成中...';
     }, 400);
     try {
-      const storage = await chrome.storage.sync.get(['profile','apiEndpoint','apiKey','apiModel']);
+      const storage = await chrome.storage.sync.get(['profile','apiEndpoint','apiKey','apiModel','aiRecommend']);
      if ((!storage.apiKey || !storage.apiEndpoint)) {
         showToast('请先在扩展设置中配置 API Key，或开启代理模式（免费使用）', true);
         return;
@@ -292,6 +292,7 @@ function findLabel(el, form) {
       function doSend() {
         chrome.runtime.sendMessage({
           type: 'callAI',
+          aiRecommend: storage.aiRecommend,
           apiEndpoint: storage.apiEndpoint,
           apiKey: storage.apiKey,
           apiModel: storage.apiModel,
@@ -386,7 +387,7 @@ function findLabel(el, form) {
       el.dispatchEvent(new Event('change', { bubbles: true }));
       el.classList.add('aff-filled');
       el.addEventListener('animationend', function() { el.classList.remove('aff-filled'); }, { once: true });
-el.addEventListener('blur', function() { learnField(field, el); }, { once: true });
+
     }
   }
 
