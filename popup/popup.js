@@ -61,7 +61,6 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('shortcutLink').addEventListener('click', function(e) { e.preventDefault(); chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }); });
-});
   ob.addEventListener('click', () => {
     chrome.runtime.openOptionsPage();
   });
