@@ -164,7 +164,6 @@ function findLabel(el, form) {
     if (fields.length === 0) return;
     currentBtn = createButton(form);
     activeForm = form;
-    triggerGlow(form);
     currentBtn.classList.add('aff-visible');
   }
 
@@ -624,6 +623,7 @@ const observer = new MutationObserver(function(mutations) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 })();
+
 
 
 
