@@ -1,4 +1,4 @@
-﻿// ===== AI Form Filler Content Script =====
+// ===== AI Form Filler Content Script =====
 (() => {
   'use strict';
 
@@ -467,14 +467,7 @@ function findLabel(el, form) {
         showToast('已填充 ' + cnt + ' 个字段');
         resolve(true);
       };
-      overlay.addEventListener('click', function(e) {
-        if (e.target === overlay) {
-          overlay.remove();
-          btn.classList.remove('aff-loading');
-          btn.innerHTML = '<span class="aff-icon">✨</span> AI 填充';
-          resolve(false);
-        }
-      });
+      // click-to-close removed
     });
   }
 
