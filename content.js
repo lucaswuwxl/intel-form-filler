@@ -422,11 +422,11 @@ function findLabel(el, form) {
         const label = field.label || field.placeholder || field.name || '字段 ' + idx;
         var val = result[idxStr];
         if (!val) continue;
-        itemsHtml += '<label class="aff-preview-item">' +
+        itemsHtml += '<div class="aff-preview-item">' +
           '<input type="checkbox" class="aff-preview-check" data-idx="' + idxStr + '" checked>' +
           '<span class="aff-preview-label">' + escapeHtml(label) + '</span>' +
           '<span class="aff-preview-value-wrap"><span class="aff-preview-value">' + escapeHtml(val) + (isFromProfile(val) ? ' <span class="aff-badge aff-badge-profile">档案</span>' : ' <span class="aff-badge aff-badge-ai">AI推荐</span>') + '<button class="aff-copy-btn" data-val="' + escapeHtml(val) + '" title="复制">&#9112;</button></span>' +
-          '</label>';
+          '</div>';
       }
       overlay.innerHTML = '<div class="aff-preview">' +
         '<h3>预览填充内容</h3>' + itemsHtml +
@@ -450,7 +450,7 @@ function findLabel(el, form) {
       });
       // Click on value to show full text
       overlay.querySelectorAll('.aff-preview-value').forEach(function(v) {
-        v.addEventListener('click', function() {
+        v.addEventListener('click', function(e) { e.stopPropagation(); e.preventDefault();
           showFullTextPopup(v.textContent);
         });
       });
@@ -611,6 +611,7 @@ const observer = new MutationObserver(function(mutations) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 })();
+
 
 
 
