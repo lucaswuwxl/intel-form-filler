@@ -524,18 +524,19 @@ function findLabel(el, form) {
     Object.keys(result).forEach(function(k) {
       var val = result[k];
       if (!val || val.length < 2 || val.length > 200) return;
-      if (!profileVals.some(function(pv) { return pv === val; })) {
-        // New value - find a good key
-        var key = (fields && fields[k]) ? (fields[k].label || fields[k].name || ('field_' + k)) : ('field_' + k);
-        if (!profile[key] && key.indexOf('field_') !== 0 && key.indexOf('custom_') !== 0) {
-          profile[key] = String(val);
-          learned++;
-        }
+      if (profileVals.some(function(pv) { return pv === val; })) return;
+      // Find field by index or name
+      var field = fields ? (fields[k] || fields.find(function(f) { return f.name === k; })) : null;
+      var key = field ? (field.label || field.name) : null;
+      if (!key || key.indexOf('field_') === 0 || key.indexOf('custom_') === 0) return;
+      if (!profile[key]) {
+        profile[key] = String(val);
+        learned++;
       }
     });
     if (learned > 0) {
       chrome.storage.sync.set({ profile: profile }, function() {
-        showToast('\u5df2\u5b66\u4e60 ' + learned + ' \u4e2a AI \u751f\u6210\u5b57\u6bb5');
+        showToast('已学习 ' + learned + ' 个 AI 生成字段');
       });
     }
   }
@@ -595,6 +596,7 @@ const observer = new MutationObserver(function(mutations) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 })();
+
 
 
 
