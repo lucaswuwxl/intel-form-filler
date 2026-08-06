@@ -89,6 +89,16 @@
     });
     return options.join(', ');
   }
+function triggerGlow(form) {
+    var inputs = form.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), textarea, select');
+    inputs.forEach(function(el, i) {
+      setTimeout(function() {
+        el.classList.add('aff-glow');
+        el.addEventListener('animationend', function() { el.classList.remove('aff-glow'); }, { once: true });
+      }, i * 40);
+    });
+  }
+
 function findLabel(el, form) {
     // For radio/checkbox groups, find the group label
     if (el.type === 'radio' || el.type === 'checkbox') {
@@ -154,6 +164,7 @@ function findLabel(el, form) {
     if (fields.length === 0) return;
     currentBtn = createButton(form);
     activeForm = form;
+    triggerGlow(form);
     currentBtn.classList.add('aff-visible');
   }
 
@@ -613,6 +624,7 @@ const observer = new MutationObserver(function(mutations) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 })();
+
 
 
 

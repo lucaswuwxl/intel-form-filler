@@ -1,8 +1,6 @@
 // ===== AI Form Filler Background Service Worker =====
 // Context menu
-chrome.contextMenus.removeAll(() => {
-  chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['editable', 'page'] });
-});
+chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['all'] });
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
     chrome.contextMenus.create({
@@ -161,6 +159,8 @@ async function handleCallAI(msg) {
     throw new Error('AI JSON parse failed. Please try again.');
   }
 }
+
+
 
 
 
