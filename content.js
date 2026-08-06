@@ -448,6 +448,12 @@ function findLabel(el, form) {
           
         });
       });
+      // Click on value to show full text
+      overlay.querySelectorAll('.aff-preview-value').forEach(function(v) {
+        v.addEventListener('click', function() {
+          showFullTextPopup(v.textContent);
+        });
+      });
       overlay.querySelector('#aff-confirm').onclick = function() {
         overlay.remove();
         var filtered = {};
@@ -545,6 +551,15 @@ function findLabel(el, form) {
     dailyCount++;
     chrome.storage.sync.set({ totalCount: dailyCount });
   }
+
+  function showFullTextPopup(text) {
+    var popup = document.createElement('div');
+    popup.className = 'aff-text-popup-overlay';
+    popup.innerHTML = '<div class="aff-text-popup"><div class="aff-text-popup-header">完整内容<button class="aff-text-popup-close">&times;</button></div><div class="aff-text-popup-body">' + escapeHtml(text) + '</div></div>';
+    document.body.appendChild(popup);
+    popup.querySelector('.aff-text-popup-close').onclick = function() { popup.remove(); };
+    popup.addEventListener('click', function(e) { if (e.target === popup) popup.remove(); });
+  }
 function showToast(msg, isError) {
     const toast = document.createElement('div');
     toast.className = 'aff-toast' + (isError ? ' aff-error' : '');
@@ -596,6 +611,7 @@ const observer = new MutationObserver(function(mutations) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 })();
+
 
 
 
