@@ -445,8 +445,7 @@ function findLabel(el, form) {
         btn.addEventListener('click', function(e) {
           e.stopPropagation(); e.preventDefault();
           navigator.clipboard.writeText(btn.getAttribute('data-val'));
-          btn.textContent = '✔';
-          setTimeout(function() { btn.textContent = '⏘'; }, 1000);
+          
         });
       });
       overlay.querySelector('#aff-confirm').onclick = function() {
@@ -596,5 +595,7 @@ const observer = new MutationObserver(function(mutations) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 })();
+
+
 
 
