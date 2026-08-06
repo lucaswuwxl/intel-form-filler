@@ -145,7 +145,7 @@
 .aff-preview-item:last-child{border-bottom:none}
 .aff-preview-check{width:14px;height:14px;flex-shrink:0;accent-color:#5a5aff;cursor:pointer;margin:0}
 .aff-preview-item .aff-preview-label{color:#888;font-size:11px;width:70px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:normal}
-.aff-preview-item .aff-preview-value{color:#c0c0c0;flex:1;overflow-x:auto;white-space:nowrap;text-align:left;font-weight:normal;min-width:0}
+.aff-preview-item .aff-preview-value{color:#c0c0c0;overflow-x:auto;white-space:nowrap;text-align:left;font-weight:normal;min-width:0;flex:1}`n.aff-preview-right{margin-left:auto;display:flex;align-items:center;gap:4px;flex-shrink:0}
 .aff-preview-actions {
   display: flex;
   gap: 10px;
@@ -188,12 +188,13 @@
 
 
 
-.aff-preview-item .aff-badge{flex-shrink:0;margin-left:auto}
+.aff-preview-item .aff-badge{flex-shrink:0}
 .aff-copy-btn{flex-shrink:0;width:18px;margin-left:4px;height:18px;border:1px solid #3a3a5e;border-radius:3px;background:#1a1a2e;color:#777;cursor:pointer;font-size:10px;display:flex;align-items:center;justify-content:center;padding:0;line-height:1}
 .aff-copy-btn:hover{color:#c0c0ff;border-color:#5a5aff;background:#2a2a3e}
 
-.aff-preview-value-wrap{flex:1;min-width:0;overflow-x:auto}
-.aff-preview-item .aff-badge{flex-shrink:0;margin-left:auto}
+.aff-preview-value-wrap{flex:1;min-width:0;overflow-x:auto;margin-right:0}
+.aff-preview-item .aff-badge{flex-shrink:0}
 .aff-copy-btn{flex-shrink:0;width:18px;margin-left:4px;height:18px;border:1px solid #3a3a5e;border-radius:3px;background:#1a1a2e;color:#777;cursor:pointer;font-size:10px;display:inline-flex;align-items:center;justify-content:center;padding:0;line-height:1;vertical-align:middle}
 .aff-copy-btn:hover{color:#c0c0ff;border-color:#5a5aff;background:#2a2a3e}
+
 
