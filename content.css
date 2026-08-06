@@ -211,17 +211,18 @@
 
 
 .aff-glow {
-  position: relative;
+  border: 1px solid transparent !important;
+  background-clip: padding-box !important;
 }
-.aff-glow::before {
+.aff-glow::after {
   content: '';
   position: absolute;
   inset: -1px;
-  border-radius: 5px;
+  border-radius: inherit;
   background: linear-gradient(90deg, #f5a623, #4a4aff, #df4a4a, #f5a623);
   background-size: 300% 100%;
-  animation: aff-glow-flow 1s ease-out;
-  z-index: 1;
+  animation: aff-glow-flow 1s ease-out forwards;
+  z-index: -1;
   pointer-events: none;
 }
 @keyframes aff-glow-flow {
@@ -229,7 +230,11 @@
   20% { opacity: 1; }
   100% { background-position: 300% 50%; opacity: 0; }
 }
+  20% { opacity: 1; }
+  100% { background-position: 300% 50%; opacity: 0; }
+}
   30% { box-shadow: 0 0 0 3px #5a5aff, 0 0 16px rgba(90,90,255,0.6); }
   100% { box-shadow: 0 0 0 2px transparent, 0 0 0px rgba(90,90,255,0); }
 }
+
 
