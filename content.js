@@ -42,7 +42,7 @@
         index: idx,
         tag: el.tagName.toLowerCase(),
         type: el.type || '',
-        name: el.name || '',
+        name: el.name || el.id || '',
         id: el.id || '',
         placeholder: el.placeholder || '',
         label: label,
@@ -120,7 +120,7 @@ function findLabel(el, form) {
       }
     }
     if (el.id) {
-      var label = form.querySelector('label[for="' + el.id + '"]');
+      var label = form.querySelector('label[for="' + CSS.escape(el.id) + '"]')
       if (label) return label.textContent.trim();
     }
     var parent = el.parentElement;
@@ -369,7 +369,7 @@ function findLabel(el, form) {
       const value = result[idxStr];
       let el = null;
       for (let j = 0; j < inputArr.length; j++) {
-        if (inputArr[j].name === field.name && field.name) { el = inputArr[j]; break; }
+        if ((inputArr[j].name === field.name || inputArr[j].id === field.name) && field.name) { el = inputArr[j]; break; }
       }
       if (!el && field.index < inputArr.length) el = inputArr[field.index];
       console.log('[AIFF] filling field', idx, 'name:', field.name, 'value:', (typeof value === 'string' ? value.slice(0,50) : String(value).slice(0,50)));
@@ -634,6 +634,7 @@ const observer = new MutationObserver(function(mutations) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 })();
+
 
 
 
