@@ -258,7 +258,7 @@ function findLabel(el, form) {
     try {
       const storage = await chrome.storage.sync.get(['profile','apiEndpoint','apiKey','apiModel','aiRecommend']);
      if ((!storage.apiKey || !storage.apiEndpoint)) {
-        showToast('请先在扩展设置中配置 API Key，或开启代理模式（免费使用）', true);
+        showToast('请先在扩展设置中配置 API Key', true);
         return;
       }
       const profile = storage.profile || {};
@@ -603,4 +603,5 @@ const observer = new MutationObserver(function(mutations) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 })();
+
 
