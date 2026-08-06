@@ -514,7 +514,7 @@ function findLabel(el, form) {
     } else {
       val = el.value.trim();
     }
-    if (!val || val.length < 2 || val.length > 200) return;
+    if (!val || val.length < 1 || val.length > 200) return;
     chrome.storage.sync.get(['profile'], function(d) {
       var profile = d.profile || {};
       if (profile[key] === val) return;
@@ -531,7 +531,7 @@ function findLabel(el, form) {
     var profileVals = Object.values(profile).filter(function(v) { return v && v.length > 0; });
     Object.keys(result).forEach(function(k) {
       var val = result[k];
-      if (!val || val.length < 2 || val.length > 200) return;
+      if (!val || val.length < 1 || val.length > 200) return;
       if (profileVals.some(function(pv) { return pv === val; })) return;
       // Find field by index or name
       var field = fields ? (fields[k] || fields.find(function(f) { return f.name === k; })) : null;
@@ -613,6 +613,7 @@ const observer = new MutationObserver(function(mutations) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 })();
+
 
 
 
