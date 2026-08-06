@@ -169,13 +169,13 @@ document.addEventListener('DOMContentLoaded', () => {
     var cleaned = key.replace(/\s/g, '').toUpperCase();
     try {
       // Direct Gumroad license verification (no server needed)
-      var resp = await fetch('https://api.gumroad.com/v2/licenses/verify', {
+      var resp = await fetch('https://ai-form-filler.YOUR_SUBDOMAIN.workers.dev/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: 'product_id=YOUR_GUMROAD_PRODUCT_ID&license_key=' + encodeURIComponent(key)
+        body: ''license_key=' + JSON.stringify({ license_key: key, device_id: 'chrome' })
       });
       var data = await resp.json();
-      return data.success === true;
+      return data.valid === true;
     } catch(e) {
       // Offline fallback for testing
       return cleaned.length === 19 && cleaned.startsWith('AFFF-');
@@ -262,4 +262,5 @@ document.addEventListener('DOMContentLoaded', () => {
 
   chrome.storage.onChanged.addListener(function(changes) { if (changes.profile) { location.reload(); } });
 });
+
 
