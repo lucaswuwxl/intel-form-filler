@@ -2,6 +2,11 @@
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
     chrome.contextMenus.create({
+      id: 'aiFill',
+      title: '✨ AI 填充',
+      contexts: ['editable'],
+    });
+    chrome.contextMenus.create({
       id: 'openSettings',
       title: 'AI Form Filler 璁剧疆',
       contexts: ['action'],
