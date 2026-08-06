@@ -36,7 +36,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
 });
 
-chrome.contextMenus.onClicked.addListener((info) => {
+chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === 'openSettings') {
     chrome.runtime.openOptionsPage();
   }
@@ -161,5 +161,6 @@ async function handleCallAI(msg) {
     throw new Error('AI JSON parse failed. Please try again.');
   }
 }
+
 
 
