@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 document.addEventListener('DOMContentLoaded', () => {
   const ae = document.getElementById('apiEndpoint');
@@ -16,6 +16,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const licKey = document.getElementById('licenseKey');
   const actBtn = document.getElementById('activateBtn');
   const licMsg = document.getElementById('licenseMsg');
+  const clearBtn = document.getElementById('clearCustomBtn');
   const addBtn = document.getElementById('addCustomBtn');
   const customContainer = document.getElementById('customFields');
 
@@ -87,6 +88,20 @@ document.addEventListener('DOMContentLoaded', () => {
       setTimeout(() => keyInput.focus(), 50);
     }
   }
+
+  
+  clearBtn.addEventListener('click', function() {
+    if (!confirm('确定清除所有自定义字段？')) return;
+    chrome.storage.sync.get(['profile'], function(d) {
+      var p = d.profile || {};
+      Object.keys(p).forEach(function(k) {
+        if (!defaultKeys.includes(k)) delete p[k];
+      });
+      chrome.storage.sync.set({ profile: p }, function() {
+        location.reload();
+      });
+    });
+  });
 
   addBtn.addEventListener('click', () => addCustomRow());
 
@@ -247,3 +262,4 @@ document.addEventListener('DOMContentLoaded', () => {
 
   chrome.storage.onChanged.addListener(function(changes) { if (changes.profile) { location.reload(); } });
 });
+
