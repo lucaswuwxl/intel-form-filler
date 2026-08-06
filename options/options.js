@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 document.addEventListener('DOMContentLoaded', () => {
   const ae = document.getElementById('apiEndpoint');
@@ -244,4 +244,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Auto-save on checkbox / number change
   [pm].forEach((el) => el.addEventListener('change', () => sb.click()));
+
+  chrome.storage.onChanged.addListener(function(changes) { if (changes.profile) { location.reload(); } });
 });
