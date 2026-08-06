@@ -1,4 +1,4 @@
-// ===== AI Form Filler Content Script =====
+﻿// ===== AI Form Filler Content Script =====
 (() => {
   'use strict';
 
@@ -186,7 +186,7 @@ function findLabel(el, form) {
     });
   }
 
-  // Per-form mouseenter/mouseleave — clean and predictable
+  // Per-form mouseenter/mouseleave 鈥?clean and predictable
   function attachToForm(form) {
     attachedContainers.add(form);
     form.addEventListener('mouseenter', () => {
@@ -249,25 +249,25 @@ function findLabel(el, form) {
     
     const fields = extractFields(form);
     if (fields.length === 0) {
-      showToast('未检测到可填充的表单字段', true);
+      showToast('鏈娴嬪埌鍙～鍏呯殑琛ㄥ崟瀛楁', true);
       return;
     }
     btn.classList.add('aff-loading');
-    btn.innerHTML = '<span class="aff-spinner"></span> 识别字段...';
+    btn.innerHTML = '<span class="aff-spinner"></span> 璇嗗埆瀛楁...';
     var loadingStage = setTimeout(function() {
-      if (btn.classList.contains('aff-loading')) btn.innerHTML = '<span class="aff-spinner"></span> AI 生成中...';
+      if (btn.classList.contains('aff-loading')) btn.innerHTML = '<span class="aff-spinner"></span> AI 鐢熸垚涓?..';
     }, 400);
     try {
       const storage = await chrome.storage.sync.get(['profile','apiEndpoint','apiKey','apiModel','aiRecommend']);
      if ((!storage.apiKey || !storage.apiEndpoint)) {
-        showToast('请先在扩展设置中配置 API Key，或开启代理模式（免费使用）', true);
+        showToast('璇峰厛鍦ㄦ墿灞曡缃腑閰嶇疆 API Key锛屾垨寮€鍚唬鐞嗘ā寮忥紙鍏嶈垂浣跨敤锛?, true);
         return;
       }
       const profile = storage.profile || {};
       console.log('[AIFF] Profile sent to AI:', JSON.stringify(profile));
       const result = await callAI(storage, fields, profile);
       if (!result || Object.keys(result).length === 0) {
-        showToast('AI 未返回有效结果，请重试', true);
+        showToast('AI 鏈繑鍥炴湁鏁堢粨鏋滐紝璇烽噸璇?, true);
         return;
       }
       if (previewMode) {
@@ -277,11 +277,11 @@ function findLabel(el, form) {
         autoLearnFromAI(result, profile, fields);
         incrementDailyCount();
       attachLearningListener(form);
-        showToast('已填充 ' + Object.keys(result).length + ' 个字段');
+        showToast('宸插～鍏?' + Object.keys(result).length + ' 涓瓧娈?);
       }
     } catch (err) {
       console.error('AI Form Filler error:', err);
-      showToast('填充失败: ' + (err.message || '未知错误'), true);
+      showToast('濉厖澶辫触: ' + (err.message || '鏈煡閿欒'), true);
     } finally {
       clearTimeout(loadingStage);
       btn.classList.remove('aff-loading');
@@ -305,7 +305,7 @@ function findLabel(el, form) {
           if (err) {
             // Context invalidated - extension was reloaded, just ask user to refresh
             if (err.message && err.message.indexOf('context invalidated') !== -1) {
-              showToast('插件已更新，请刷新页面后重试 (F5)', true);
+              showToast('鎻掍欢宸叉洿鏂帮紝璇峰埛鏂伴〉闈㈠悗閲嶈瘯 (F5)', true);
               reject(new Error('Extension reloaded. Please refresh the page.'));
             } else {
               reject(new Error(err.message));
@@ -315,7 +315,7 @@ function findLabel(el, form) {
           } else if (response && response.result) {
             resolve(response.result);
           } else {
-            reject(new Error('AI 调用返回异常'));
+            reject(new Error('AI 璋冪敤杩斿洖寮傚父'));
           }
         });
       }
@@ -421,26 +421,34 @@ function findLabel(el, form) {
           field = fields.find(function(f) { return f.name === idxStr; });
         }
         if (!field) continue;
-        const label = field.label || field.placeholder || field.name || '字段 ' + idx;
+        const label = field.label || field.placeholder || field.name || '瀛楁 ' + idx;
         itemsHtml += '<label class="aff-preview-item">' +
           '<input type="checkbox" class="aff-preview-check" data-idx="' + idxStr + '" checked>' +
           '<span class="aff-preview-label">' + escapeHtml(label) + '</span>' +
-          '<span class="aff-preview-value">' + escapeHtml(result[idxStr]) + (isFromProfile(result[idxStr]) ? ' <span class="aff-badge aff-badge-profile">档案</span>' : ' <span class="aff-badge aff-badge-ai">AI推荐</span>') + '</span>' +
+          '<span class="aff-preview-value">' + escapeHtml(result[idxStr]) + (isFromProfile(result[idxStr]) ? ' <span class="aff-badge aff-badge-profile">妗ｆ</span>' : ' <span class="aff-badge aff-badge-ai">AI鎺ㄨ崘</span>') + '</span>' +
           '</label>';
       }
       overlay.innerHTML = '<div class="aff-preview">' +
-        '<h3>预览填充内容</h3>' + itemsHtml +
+        '<h3>棰勮濉厖鍐呭</h3>' + itemsHtml +
         '<div class="aff-preview-actions">' +
-        '<button id="aff-cancel">取消</button>' +
-        '<button id="aff-confirm" class="aff-primary">确认填充</button>' +
+        '<button id="aff-cancel">鍙栨秷</button>' +
+        '<button id="aff-confirm" class="aff-primary">纭濉厖</button>' +
         '</div></div>';
       document.body.appendChild(overlay);
       overlay.querySelector('#aff-cancel').onclick = function() {
         overlay.remove();
         btn.classList.remove('aff-loading');
-        btn.innerHTML = '<span class="aff-icon">✨</span> AI 填充';
+        btn.innerHTML = '<span class="aff-icon">鉁?/span> AI 濉厖';
         resolve(false);
       };
+      overlay.querySelectorAll('.aff-copy-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+          e.stopPropagation(); e.preventDefault();
+          navigator.clipboard.writeText(btn.getAttribute('data-val'));
+          btn.textContent = '&#10004;';
+          setTimeout(function() { btn.textContent = '&#9112;'; }, 1000);
+        });
+      });
       overlay.querySelector('#aff-confirm').onclick = function() {
         overlay.remove();
         var filtered = {};
@@ -456,14 +464,14 @@ function findLabel(el, form) {
         incrementDailyCount();
       attachLearningListener(form);
         var cnt = Object.keys(filtered).length;
-        showToast('已填充 ' + cnt + ' 个字段');
+        showToast('宸插～鍏?' + cnt + ' 涓瓧娈?);
         resolve(true);
       };
       overlay.addEventListener('click', function(e) {
         if (e.target === overlay) {
           overlay.remove();
           btn.classList.remove('aff-loading');
-          btn.innerHTML = '<span class="aff-icon">✨</span> AI 填充';
+          btn.innerHTML = '<span class="aff-icon">鉁?/span> AI 濉厖';
           resolve(false);
         }
       });
@@ -512,7 +520,7 @@ function findLabel(el, form) {
       if (profile[key] === val) return;
       profile[key] = String(val);
       chrome.storage.sync.set({ profile: profile }, function() {
-        showToast('已学习: ' + key + ' = ' + val);
+        showToast('宸插涔? ' + key + ' = ' + val);
       });
     });
   }
@@ -564,7 +572,7 @@ function showToast(msg, isError) {
     if (msg.type === 'triggerFill') {
       var form = activeForm || document.querySelector('form');
       if (!form) {
-        showToast('未检测到表单，请先点击表单区域', true);
+        showToast('鏈娴嬪埌琛ㄥ崟锛岃鍏堢偣鍑昏〃鍗曞尯鍩?, true);
         sendResponse({ ok: false });
         return;
       }
@@ -595,3 +603,4 @@ const observer = new MutationObserver(function(mutations) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 })();
+

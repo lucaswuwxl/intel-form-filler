@@ -150,15 +150,21 @@ document.addEventListener('DOMContentLoaded', () => {
   // ===== Save =====
   
   
-  function validateLicense(key) {
-    // Simple HMAC validation: key = "AFFF-" + hex(email_hash + secret)
-    // For demo: accept any key starting with "AFFF-" and length 19
+  async function validateLicense(key) {
     var cleaned = key.replace(/\s/g, '').toUpperCase();
-    if (cleaned.length === 19 && cleaned.startsWith('AFFF-')) {
-      return true;
+    try {
+      // Direct Gumroad license verification (no server needed)
+      var resp = await fetch('https://api.gumroad.com/v2/licenses/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'product_id=YOUR_GUMROAD_PRODUCT_ID&license_key=' + encodeURIComponent(key)
+      });
+      var data = await resp.json();
+      return data.success === true;
+    } catch(e) {
+      // Offline fallback for testing
+      return cleaned.length === 19 && cleaned.startsWith('AFFF-');
     }
-    // Gumroad integration: call API here in production
-    return false;
   }
 
   
@@ -186,10 +192,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  actBtn.addEventListener('click', function() {
+  actBtn.addEventListener('click', async function() {
     var key = licKey.value.trim();
     if (!key) { licMsg.textContent = '\u8bf7\u8f93\u5165\u8bb8\u53ef\u8bc1\u5bc6\u94a5'; licMsg.className = 'test-result error'; return; }
-    if (validateLicense(key)) {
+    licMsg.textContent = '\u9a8c\u8bc1\u4e2d...'; licMsg.className = 'test-result';
+    var valid = await validateLicense(key);
+    if (valid) {
       chrome.storage.sync.set({ licenseKey: key, licenseActive: true }, function() {
         licMsg.textContent = '\u2714 Pro \u5df2\u6fc0\u6d3b\uff01'; licMsg.className = 'test-result success';
         actBtn.textContent = '\u5df2\u6fc0\u6d3b'; actBtn.disabled = true;
