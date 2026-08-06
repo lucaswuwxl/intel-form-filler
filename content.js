@@ -425,7 +425,9 @@ function findLabel(el, form) {
         itemsHtml += '<div class="aff-preview-item">' +
           '<input type="checkbox" class="aff-preview-check" data-idx="' + idxStr + '" checked>' +
           '<span class="aff-preview-label">' + escapeHtml(label) + '</span>' +
-          '<span class="aff-preview-value-wrap"><span class="aff-preview-value">' + escapeHtml(val) + (isFromProfile(val) ? ' <span class="aff-badge aff-badge-profile">档案</span>' : ' <span class="aff-badge aff-badge-ai">AI推荐</span>') + '<button class="aff-copy-btn" data-val="' + escapeHtml(val) + '" title="复制">&#9112;</button></span>' +
+          '<span class="aff-preview-value">' + escapeHtml(val) + '</span>' +
+          (isFromProfile(val) ? ' <span class="aff-badge aff-badge-profile">档案</span>' : ' <span class="aff-badge aff-badge-ai">AI推荐</span>') +
+          '<button class="aff-copy-btn" data-val="' + escapeHtml(val) + '" title="复制">&#9112;</button>' +
           '</div>';
       }
       overlay.innerHTML = '<div class="aff-preview">' +
@@ -611,6 +613,7 @@ const observer = new MutationObserver(function(mutations) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 })();
+
 
 
 
