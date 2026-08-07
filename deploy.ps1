@@ -46,4 +46,26 @@ $env:CLOUDFLARE_API_TOKEN = $token
 $env:CLOUDFLARE_ACCOUNT_ID = $AccountId
 Write-Host "Deploying ai-form-filler-license..."
 npx wrangler deploy
+
+# 4. Upload Alipay secrets from .env (skip placeholders)
+if (Test-Path -LiteralPath $envFile) {
+  $envLines = Get-Content -LiteralPath $envFile
+  $alipayVars = @("ALIPAY_APP_ID", "ALIPAY_PRIVATE_KEY", "ALIPAY_PUBLIC_KEY")
+  foreach ($name in $alipayVars) {
+    $match = $envLines | Select-String -Pattern "^$name=" | Select-Object -First 1
+    if ($match) {
+      $i = $match.LineNumber - 1
+      $value = ($envLines[$i] -replace "^$name=", "").Trim()
+      for ($j = $i + 1; $j -lt $envLines.Count; $j++) {
+        $next = $envLines[$j].Trim()
+        if ($next -eq "" -or $next.StartsWith("#") -or $next -match '^[A-Za-z_][A-Za-z0-9_]*=') { break }
+        $value += $next
+      }
+      if ($value -and $value -notmatch '^(your_|sandbox_|"|'')') {
+        Write-Host "Setting secret $name..."
+        $value | npx wrangler secret put $name
+      }
+    }
+  }
+}
 Write-Host "Deploy finished"

@@ -46,6 +46,36 @@
 | 阿里百炼 | `https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions` | `qwen-plus` |
 | Ollama (本地) | `http://localhost:11434/v1/chat/completions` | `qwen2.5:7b` |
 
+## 支付宝自动发码（可选）
+
+插件“购买 Pro”默认跳转 Gumroad；配置支付宝后，`/buy` 会切换为支付宝扫码支付页，支付成功自动发放激活码，后台可查看订单。
+
+支付宝支付采用 `alipay.trade.precreate`（当面付扫码）：购买页展示收款二维码，用户用支付宝扫码付款，Worker 收到异步通知并主动查询订单后自动发码。不需要开通“电脑网站支付”产品。
+
+### 沙箱验证
+
+1. 打开 [支付宝沙箱控制台](https://open.alipay.com/develop/sandbox/app)，获取应用的 APPID、应用私钥、支付宝公钥。
+   - `ALIPAY_PRIVATE_KEY` 填沙箱应用的「应用私钥」。
+   - `ALIPAY_PUBLIC_KEY` 填沙箱控制台显示的「支付宝公钥」（不是「应用公钥」），用于校验支付宝响应和异步通知。
+2. 最新沙箱网关为 `https://openapi-sandbox.dl.alipaydev.com/gateway.do`（生产网关为 `https://openapi.alipay.com/gateway.do`）。
+3. 复制 `worker/.env.example` 为 `worker/.env`，填入 `ALIPAY_APP_ID`、`ALIPAY_PRIVATE_KEY`、`ALIPAY_PUBLIC_KEY`，并保持 `ALIPAY_ENV=sandbox`。
+4. 运行 `.\deploy.ps1`，脚本会部署 Worker 并把支付宝配置上传为 Cloudflare Secret。
+5. 打开 `https://ai-form-filler-license.lucaswxl.workers.dev/buy` 测试下单；购买页会展示支付宝收款二维码，用沙箱买家账号扫码完成支付后，页面会自动展示激活码。
+6. 如配置有问题，可打开 `https://ai-form-filler-license.lucaswxl.workers.dev/api/pay/diagnose` 查看每项配置检查结果（配置缺失、密钥配对、网关连通、支付宝公钥校验）。
+
+### 切生产
+
+1. 将支付宝应用切换为已签约的真实应用，使用真实 APPID 和应用私钥。
+2. 将 `ALIPAY_ENV` 改为 `prod`，或显式设置 `ALIPAY_GATEWAY=https://openapi.alipay.com/gateway.do`。
+3. 在支付宝后台把异步通知地址配置为 `https://ai-form-filler-license.lucaswxl.workers.dev/api/pay/notify`。
+4. 保证 KV 中已有足够未使用的激活码（管理后台一键生成）。
+
+### 订单核对
+
+- 公开查询：`GET /api/order/{out_trade_no}`
+- 订单同步：`GET /api/pay/query?out_trade_no={out_trade_no}`（调用支付宝交易查询并验签）
+- 管理后台：`/admin-orders`（输入管理 Token 查看订单、支付宝交易号、买家账号、已发放激活码）
+
 ## 使用
 
 1. 配置好 API Key 和个人信息
