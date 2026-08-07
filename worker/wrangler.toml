@@ -1,4 +1,4 @@
-﻿name = "ai-form-filler-license"
+name = "ai-form-filler-license"
 main = "worker.js"
 compatibility_date = "2024-01-01"
 
@@ -7,4 +7,4 @@ binding = "LICENSES"
 id = "YOUR_KV_NAMESPACE_ID"
 
 [vars]
-GUMROAD_PRODUCT_ID = "YOUR_PRODUCT_ID"
+GUMROAD_PRODUCT_ID = "qdkbsp"
