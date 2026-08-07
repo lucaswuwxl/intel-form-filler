@@ -2,6 +2,10 @@
 main = "worker.js"
 compatibility_date = "2024-01-01"
 
+[[kv_namespaces]]
+binding = "LICENSES"
+id = "YOUR_KV_NAMESPACE_ID"
+
 [vars]
 GUMROAD_PRODUCT_ID = "qdkbsp"
 GUMROAD_URL = "https://gumroad.com/l/qdkbsp"
