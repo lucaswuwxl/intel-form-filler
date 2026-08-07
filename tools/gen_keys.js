@@ -1,68 +1,80 @@
-﻿// License Key Generator & Importer
-// Usage: node gen_keys.js <emails.txt>          → generate keys
-//        node gen_keys.js import <key> <email>  → import single key to KV
+// License Key Generator & Importer
+// Usage:
+//   node tools/gen_keys.js <count> [emails.txt]  → generate random keys, write licenses.csv
+//   node tools/gen_keys.js import <key> <email>  → import single key to KV
+//
+// Keys are crypto-random and not derived from emails, so they cannot be
+// predicted even if this file leaks. Set CF_API_TOKEN to auto-import into KV.
 
 const crypto = require("crypto");
 const fs = require("fs");
 
-const SECRET = "ai-form-filler-2026";
 const WORKER_URL = "https://ai-form-filler-license.lucaswxl.workers.dev";
 const API_TOKEN = process.env.CF_API_TOKEN || "";
 
-function generateKey(email) {
-  const hash = crypto.createHmac("sha256", SECRET)
-    .update(email.toLowerCase().trim() + SECRET)
-    .digest("hex");
-  return "AFF-" + hash.slice(0, 4).toUpperCase() + "-" + hash.slice(4, 8).toUpperCase() + "-" + hash.slice(8, 12).toUpperCase();
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateKey() {
+  const bytes = crypto.randomBytes(12);
+  let code = "";
+  for (let i = 0; i < 12; i++) {
+    code += ALPHABET[bytes[i] % ALPHABET.length];
+  }
+  return "AFF-" + code.slice(0, 4) + "-" + code.slice(4, 8) + "-" + code.slice(8, 12);
 }
 
 async function importToKV(key, email) {
   if (!API_TOKEN) {
     console.log("Set CF_API_TOKEN to auto-import. Skipping:", key);
-    return;
+    return false;
   }
-  const resp = await fetch(`${WORKER_URL}/api/admin/import`, {
+  const resp = await fetch(WORKER_URL + "/api/admin/import", {
     method: "POST",
     headers: {
-      "Authorization": `Bearer ${API_TOKEN}`,
+      Authorization: "Bearer " + API_TOKEN,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ license_key: key, email })
+    body: JSON.stringify({ license_key: key, email: email || "" }),
   });
-  const data = await resp.json();
-  console.log(key, email, data.ok ? "✓ imported" : "✗ failed");
+  let data = {};
+  try {
+    data = await resp.json();
+  } catch (e) {}
+  const ok = resp.ok && data.ok === true;
+  console.log(key, email || "-", ok ? "✓ imported" : "✗ " + (data.error || ("HTTP " + resp.status)));
+  return ok;
 }
 
 async function main() {
   const cmd = process.argv[2];
-  
+
   if (cmd === "import") {
     await importToKV(process.argv[3], process.argv[4] || "");
     return;
   }
-  
-  // Batch generate from file
-  const file = cmd || "emails.txt";
-  if (!fs.existsSync(file)) {
-    console.log("No emails.txt. Creating demo...");
-    fs.writeFileSync("emails.txt", "user@example.com\n");
-    console.log("Created emails.txt - add one email per line, then re-run");
-    return;
+
+  const count = Math.max(1, Math.min(5000, Number(cmd) || 10));
+  const emailsFile = process.argv[3];
+  let emails = [];
+  if (emailsFile && fs.existsSync(emailsFile)) {
+    emails = fs.readFileSync(emailsFile, "utf8").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   }
-  
-  const emails = fs.readFileSync(file, "utf8").split("\n").map(l => l.trim()).filter(Boolean);
-  const output = ["email,license_key"];
-  
-  for (const email of emails) {
-    const key = generateKey(email);
-    output.push(`${email},${key}`);
-    console.log(`${email} → ${key}`);
+
+  const rows = [["email", "license_key"]];
+  const n = emails.length > 0 ? emails.length : count;
+  for (let i = 0; i < n; i++) {
+    const email = emails[i] || "";
+    const key = generateKey();
+    rows.push([email, key]);
+    console.log((email || "-") + " → " + key);
     await importToKV(key, email);
   }
-  
-  const csv = output.join("\n");
-  fs.writeFileSync("licenses.csv", csv);
-  console.log(`\nGenerated ${emails.length} keys → licenses.csv`);
+
+  fs.writeFileSync("licenses.csv", rows.map((r) => r.join(",")).join("\n"));
+  console.log("\nGenerated " + n + " keys → licenses.csv");
 }
 
-main().catch(console.error);
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

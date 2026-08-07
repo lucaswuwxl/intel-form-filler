@@ -1,4 +1,4 @@
-﻿name = "ai-form-filler-license"
+name = "ai-form-filler-license"
 main = "worker.js"
 compatibility_date = "2024-01-01"
 

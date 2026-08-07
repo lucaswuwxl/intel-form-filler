@@ -3,25 +3,48 @@
   "name": "AI Form Filler - 智能填表助手",
   "version": "1.1.0",
   "description": "一键识别页面表单，AI 智能填充。支持自定义个人信息，兼容 OpenAI / 百炼等 API。",
-  "permissions": ["storage", "activeTab", "contextMenus"],
-  "host_permissions": ["<all_urls>"],
+  "permissions": [
+    "storage",
+    "activeTab",
+    "contextMenus",
+    "identity"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "background": {
     "service_worker": "background.js"
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
-      "css": ["content.css"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
       "run_at": "document_idle",
-"all_frames": true
+      "all_frames": true
     }
   ],
   "action": {
     "default_popup": "popup/popup.html",
     "default_title": "AI Form Filler"
   },
-  "web_accessible_resources": [{"resources": ["capture/*"], "matches": ["<all_urls>"]}],"options_page": "options/options.html",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "capture/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "options_page": "options/options.html",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -29,9 +52,11 @@
   },
   "commands": {
     "ai-fill": {
-      "suggested_key": { "default": "Ctrl+Shift+X", "mac": "Ctrl+Shift+X" },
+      "suggested_key": {
+        "default": "Ctrl+Shift+X",
+        "mac": "Ctrl+Shift+X"
+      },
       "description": "AI 智能填充当前表单"
     }
   }
 }
-

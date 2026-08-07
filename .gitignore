@@ -5,3 +5,4 @@ __pycache__/
 *.zip
 temp_*.py
 bug_fix*.py
+node_modules/

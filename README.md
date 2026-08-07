@@ -56,6 +56,27 @@
 
 或直接按 `Ctrl+Shift+X` 快捷键触发。
 
+## 购买与激活 Pro
+
+1. 打开插件设置页，点击「购买 Pro」，或直接访问 `https://ai-form-filler-license.lucaswxl.workers.dev/buy`，会自动跳转到 Gumroad 商品页 `https://gumroad.com/l/qdkbsp`。
+2. 用买家邮箱完成支付；Gumroad 会把许可证密钥发送到买家邮箱（也可以在 Gumroad 订单/回执页面查看）。
+3. 把收到的密钥粘贴到设置页「Pro 许可证」输入框（支持 `AFF-XXXX-XXXX-XXXX` 自定义密钥，也支持 Gumroad 生成的密钥），点击「激活」。
+4. 激活成功后按钮变为「已激活」，自定义字段、AI 推荐、学习模式等 Pro 功能解锁。
+5. 一个密钥只能激活一次；重复激活会提示「该激活码已被使用」。
+
+> 卖家侧：可在 `https://ai-form-filler-license.lucaswxl.workers.dev/admin` 一键生成、查看、导入、重置、删除激活码。激活码使用密码学随机生成（`AFF-XXXX-XXXX-XXXX`），不可预测；新密钥既可以在激活时由 Worker 自动向 Gumroad 校验并入库，也可以通过后台手动导入。
+
+## 部署 License Worker
+
+项目根目录已提供一键部署脚本：
+
+```powershell
+cd ai-form-filler
+.deploy.ps1
+```
+
+首次运行会自动执行 `npm install` 安装 wrangler。Cloudflare API Token 按以下顺序读取：`-ApiToken` 参数 → 环境变量 `CF_API_TOKEN` → `worker/.env` 文件 → 交互输入。复制 `worker/.env.example` 为 `worker/.env` 并填入 Token 后，之后每次直接运行脚本即可。
+
 ## 项目结构
 
 ```

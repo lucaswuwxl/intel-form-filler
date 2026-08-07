@@ -11,7 +11,6 @@
 <header><h1>&#10024; AI 填表助手 — 设置</h1></header>
 
 <section class="section">
-<section class="section">
 <h2>API 配置</h2>
 <p class="desc">选择模型服务商，填入 API Key 即可</p>
 <div class="field">
@@ -44,9 +43,24 @@
 <button id="testApiBtn" class="btn btn-secondary">测试连接</button>
 <span id="testResult" class="test-result"></span>
 </div>
-</section><h2>个人信息档案</h2>
-<p class="desc">AI 会根据这些信息智能匹配表单字段。支持任意自定义字段。</p>
+</section>
 
+<section class="section">
+<h2>Pro 许可证</h2>
+<p class="desc">输入许可证密钥解锁全部功能：自定义字段、AI 推荐、学习模式、无限使用</p>
+<div class="field">
+<div class="input-row">
+<input type="text" id="licenseKey" placeholder="Gumroad 密钥 / AFF-XXXX-XXXX-XXXX" style="text-transform:uppercase;letter-spacing:1px">
+<button id="activateBtn" class="btn-sm" style="background:#3a3aff;color:#fff;border-color:#5a5aff">激活</button>
+</div>
+<span id="licenseMsg" class="test-result"></span>
+<a href="#" id="buyLink" style="font-size:12px;color:#7c7cff;text-decoration:none;margin-left:8px">购买 Pro</a>
+</div>
+</section>
+
+<section class="section">
+<h2>个人信息档案</h2>
+<p class="desc">AI 会根据这些信息智能匹配表单字段。支持任意自定义字段。</p>
 <div class="field"><label for="profileName">姓名</label><input type="text" id="profileName" placeholder="张三"></div>
 <div class="field"><label for="profileEmail">邮箱</label><input type="email" id="profileEmail" placeholder="zhangsan@example.com"></div>
 <div class="field"><label for="profilePhone">手机号</label><input type="tel" id="profilePhone" placeholder="13800138000"></div>
@@ -55,7 +69,6 @@
 <div class="field"><label for="profileAddress">地址</label><input type="text" id="profileAddress" placeholder="北京市朝阳区..."></div>
 <div class="field"><label for="profileWebsite">个人网站</label><input type="url" id="profileWebsite" placeholder="https://..."></div>
 <div class="field"><label for="profileWechat">微信号</label><input type="text" id="profileWechat" placeholder="wxid_..."></div>
-
 <div class="section-divider" id="proCustomFields">
   <span>自定义字段</span>
   <button id="addCustomBtn" class="btn-sm btn-add">+ 添加</button>
@@ -65,14 +78,11 @@
 <div id="proLocked" style="display:none;padding:12px;text-align:center;color:#888;font-size:12px;border:1px dashed #3a3a5e;border-radius:8px">Pro 专属功能，请输入许可证激活</div>
 </section>
 
-
-
-
 <section class="section">
 <h2>行为设置</h2>
-
 <div class="field" id="proAiRec"><label class="checkbox-label"><input type="checkbox" id="aiRecommend" disabled> AI 推荐（档案中没有的字段由 AI 智能生成建议值）</label></div>
-    <div class="field" id="proLearning"><label class="checkbox-label"><input type="checkbox" id="learningMode" disabled> 学习模式（修改 AI 填充的字段时自动保存到档案）</label></div><div class="field"><label class="checkbox-label"><input type="checkbox" id="previewMode" checked> 填充前预览（推荐开启）</label></div>
+<div class="field" id="proLearning"><label class="checkbox-label"><input type="checkbox" id="learningMode" disabled> 学习模式（修改 AI 填充的字段时自动保存到档案）</label></div>
+<div class="field"><label class="checkbox-label"><input type="checkbox" id="previewMode" checked> 填充前预览（推荐开启）</label></div>
 </section>
 
 <div class="actions">
@@ -87,5 +97,3 @@
 <script src="options.js"></script>
 </body>
 </html>
-
-
