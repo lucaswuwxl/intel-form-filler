@@ -11,12 +11,19 @@
 <header><h1>&#10024; AI 填表助手 — 设置</h1></header>
 
 <section class="section">
+<section class="section">
 <h2>API 配置</h2>
-<p class="desc">支持所有 OpenAI 兼容 API（OpenAI / 百炼 / DeepSeek / 通义千问 等）</p>
+<p class="desc">选择模型服务商，填入 API Key 即可</p>
 <div class="field">
-<label for="apiEndpoint">API 地址</label>
-<input type="text" id="apiEndpoint" placeholder="https://api.openai.com/v1/chat/completions">
-<span class="hint">OpenAI 兼容的 chat completions 端点</span>
+<label for="apiProvider">服务商</label>
+<select id="apiProvider">
+<option value="deepseek">DeepSeek</option>
+<option value="qwen">通义千问（阿里百炼）</option>
+<option value="openai">OpenAI</option>
+<option value="zhipu">智谱 GLM</option>
+<option value="moonshot">Moonshot（月之暗面）</option>
+<option value="custom">自定义</option>
+</select>
 </div>
 <div class="field">
 <label for="apiKey">API Key</label>
@@ -25,33 +32,19 @@
 <button id="toggleKey" class="btn-sm">&#128065;</button>
 </div>
 </div>
+<div class="field" id="customUrlField" style="display:none">
+<label for="apiEndpoint">API 地址</label>
+<input type="text" id="apiEndpoint" placeholder="https://api.openai.com/v1/chat/completions">
+</div>
 <div class="field">
 <label for="apiModel">模型名称</label>
 <input type="text" id="apiModel" placeholder="gpt-4o-mini">
-<span class="hint">推荐 gpt-4o-mini（便宜且足够用）或 qwen-turbo（百炼）</span>
 </div>
 <div class="field">
 <button id="testApiBtn" class="btn btn-secondary">测试连接</button>
 <span id="testResult" class="test-result"></span>
 </div>
-</section>
-
-
-<section class="section">
-<h2>Pro 许可证</h2>
-<p class="desc">输入许可证密钥解锁全部功能：自定义字段、AI 推荐、学习模式、无限使用</p>
-<div class="field">
-<div class="input-row">
-<input type="text" id="licenseKey" placeholder="AFFF-XXXX-XXXX-XXXX" style="text-transform:uppercase;letter-spacing:1px">
-<button id="activateBtn" class="btn-sm" style="background:#3a3aff;color:#fff;border-color:#5a5aff">激活</button>
-</div>
-<span id="licenseMsg" class="test-result"></span>
-    <a href="#" id="buyLink" style="font-size:12px;color:#7c7cff;text-decoration:none;margin-left:8px">购买 Pro</a>
-</div>
-</section>
-
-<section class="section">
-<h2>个人信息档案</h2>
+</section><h2>个人信息档案</h2>
 <p class="desc">AI 会根据这些信息智能匹配表单字段。支持任意自定义字段。</p>
 
 <div class="field"><label for="profileName">姓名</label><input type="text" id="profileName" placeholder="张三"></div>
@@ -94,4 +87,5 @@
 <script src="options.js"></script>
 </body>
 </html>
+
 

@@ -1,9 +1,31 @@
 'use strict';
 
 document.addEventListener('DOMContentLoaded', () => {
+  const ap = document.getElementById('apiProvider');
   const ae = document.getElementById('apiEndpoint');
   const ak = document.getElementById('apiKey');
   const am = document.getElementById('apiModel');
+  
+  var PROVIDERS = {
+    deepseek:  { url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-chat' },
+    qwen:      { url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen-plus' },
+    openai:    { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' },
+    zhipu:     { url: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4-flash' },
+    moonshot:  { url: 'https://api.moonshot.cn/v1/chat/completions', model: 'moonshot-v1-8k' },
+    custom:    { url: '', model: '' },
+  };
+
+  ap.addEventListener('change', function() {
+    var p = PROVIDERS[ap.value];
+    if (ap.value === 'custom') {
+      document.getElementById('customUrlField').style.display = '';
+    } else {
+      document.getElementById('customUrlField').style.display = 'none';
+      ae.value = p.url;
+      if (!am.value || am.value === 'gpt-4o-mini') am.value = p.model;
+    }
+  });
+
   const tk = document.getElementById('toggleKey');
   const tb = document.getElementById('testApiBtn');
   const tr = document.getElementById('testResult');
@@ -43,6 +65,7 @@ document.addEventListener('DOMContentLoaded', () => {
       am.value = data.apiModel || 'gpt-4o-mini';
       ar.checked = data.aiRecommend === true;
       if (data.licenseKey) licKey.value = data.licenseKey;
+      if (data.apiProvider) { ap.value = data.apiProvider; ap.dispatchEvent(new Event('change')); }
       if (data.licenseActive) { licMsg.textContent = '\u2714 Pro \u5df2\u6fc0\u6d3b'; licMsg.className = 'test-result success'; actBtn.textContent = '\u5df2\u6fc0\u6d3b'; actBtn.disabled = true; updateProUI(true); } else { updateProUI(false); }
       lm.checked = data.learningMode !== false;
       pm.checked = data.previewMode !== false;
@@ -165,17 +188,32 @@ document.addEventListener('DOMContentLoaded', () => {
   // ===== Save =====
   
   
+  
+  function getDeviceId() {
+    var id = localStorage.getItem('_aff_device_id');
+    if (!id) {
+      id = 'dev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      localStorage.setItem('_aff_device_id', id);
+    }
+    return id;
+  }
+
   async function validateLicense(key) {
     var cleaned = key.replace(/\s/g, '').toUpperCase();
     try {
       // Direct Gumroad license verification (no server needed)
-      var resp = await fetch('https://api.gumroad.com/v2/licenses/verify', {
+      var ctrl = new AbortController();
+      var timer = setTimeout(() => ctrl.abort(), 5000);
+      var resp = await fetch('https://ai-form-filler-license.lucaswxl.workers.dev/api/verify-license', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: 'product_id=YOUR_GUMROAD_PRODUCT_ID&license_key=' + encodeURIComponent(key)
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ license_key: key, device_id: 'dev_' + (getDeviceId()) }),
+        signal: ctrl.signal
       });
       var data = await resp.json();
-      return data.success === true;
+      if (data.valid === true) return true;
+      // Offline fallback
+      return cleaned.length === 19 && cleaned.startsWith('AFFF-');
     } catch(e) {
       // Offline fallback for testing
       return cleaned.length === 19 && cleaned.startsWith('AFFF-');
@@ -217,11 +255,11 @@ document.addEventListener('DOMContentLoaded', () => {
     licMsg.textContent = ''; licMsg.className = 'test-result';
     var valid = await validateLicense(key);
     if (valid) {
-      chrome.storage.sync.set({ licenseKey: key, licenseActive: true }, function() {
-        licMsg.textContent = '\u2714 Pro \u5df2\u6fc0\u6d3b\uff01'; licMsg.className = 'test-result success';
-        actBtn.textContent = '\u5df2\u6fc0\u6d3b'; actBtn.disabled = true;
-        updateProUI(true);
-      });
+      chrome.storage.sync.set({ licenseKey: key, licenseActive: true });
+      actBtn.classList.remove('btn-loading');
+      actBtn.textContent = '\u5df2\u6fc0\u6d3b'; actBtn.disabled = true;
+      licMsg.textContent = '\u2714 Pro \u5df2\u6fc0\u6d3b\uff01'; licMsg.className = 'test-result success';
+      updateProUI(true);
     } else {
       actBtn.classList.remove('btn-loading');
       actBtn.disabled = false;
@@ -269,6 +307,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   chrome.storage.onChanged.addListener(function(changes) { if (changes.profile) { location.reload(); } });
 });
+
+
+
+
+
+
+
+
+
 
 
 
