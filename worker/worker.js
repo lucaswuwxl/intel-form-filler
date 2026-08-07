@@ -1,4 +1,4 @@
-﻿export default {
+export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     
@@ -47,6 +47,26 @@
       }
     }
 
+    
+    // ===== Admin: import license key =====
+    if (url.pathname === "/api/admin/import" && request.method === "POST") {
+      const auth = request.headers.get("Authorization");
+      if (!auth || auth !== "Bearer " + env.ADMIN_TOKEN) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      try {
+        const { license_key, email } = await request.json();
+        await env.LICENSES.put(license_key.toUpperCase(), JSON.stringify({
+          device_id: "",
+          email: email || "",
+          activated_at: 0,
+        }));
+        return Response.json({ ok: true });
+      } catch (e) {
+        return Response.json({ ok: false, error: e.message }, { status: 500 });
+      }
+    }
     return new Response("Not found", { status: 404 });
   },
 };
+
