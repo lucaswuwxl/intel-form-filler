@@ -12,7 +12,7 @@ GUMROAD_PRODUCT_ID = "qdkbsp"
 GUMROAD_URL = "https://gumroad.com/l/qdkbsp"
 # 支付宝支付：sandbox=沙箱环境，prod=生产环境
 ALIPAY_ENV = "sandbox"
-ALIPAY_AMOUNT = "9.90"
+ALIPAY_AMOUNT = "0.01"
 # ALIPAY_APP_ID / ALIPAY_PRIVATE_KEY / ALIPAY_PUBLIC_KEY 属于敏感信息，
 # 请写入 worker/.env，由 deploy.ps1 自动通过 wrangler secret 上传，不要提交到仓库。
 
