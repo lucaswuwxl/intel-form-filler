@@ -41,3 +41,6 @@ footer{text-align:center;font-size:11px;color:#444;line-height:1.8}
 .custom-value:focus{border-color:#5a5aff}
 .btn-del{padding:5px 8px;background:transparent;border:1px solid transparent;color:#666;font-size:14px;cursor:pointer;border-radius:4px;line-height:1}
 .btn-del:hover{color:#df4a4a;background:#2a1a1e;border-color:#3a2a2e}
+.btn-loading{pointer-events:none;opacity:0.7;position:relative;color:transparent!important}
+.btn-loading::after{content:'';position:absolute;top:50%;left:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border:2px solid #3a3a5e;border-top-color:#fff;border-radius:50%;animation:spin 0.6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}

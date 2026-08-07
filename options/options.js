@@ -210,7 +210,10 @@ document.addEventListener('DOMContentLoaded', () => {
   actBtn.addEventListener('click', async function() {
     var key = licKey.value.trim();
     if (!key) { licMsg.textContent = '\u8bf7\u8f93\u5165\u8bb8\u53ef\u8bc1\u5bc6\u94a5'; licMsg.className = 'test-result error'; return; }
-    licMsg.textContent = '\u9a8c\u8bc1\u4e2d...'; licMsg.className = 'test-result';
+    actBtn.disabled = true;
+    actBtn.textContent = '';
+    actBtn.classList.add('btn-loading');
+    licMsg.textContent = ''; licMsg.className = 'test-result';
     var valid = await validateLicense(key);
     if (valid) {
       chrome.storage.sync.set({ licenseKey: key, licenseActive: true }, function() {
@@ -219,6 +222,9 @@ document.addEventListener('DOMContentLoaded', () => {
         updateProUI(true);
       });
     } else {
+      actBtn.classList.remove('btn-loading');
+      actBtn.disabled = false;
+      actBtn.textContent = '\u6fc0\u6d3b';
       licMsg.textContent = '\u2718 \u65e0\u6548\u7684\u8bb8\u53ef\u8bc1\u5bc6\u94a5'; licMsg.className = 'test-result error';
     }
   });
@@ -262,6 +268,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   chrome.storage.onChanged.addListener(function(changes) { if (changes.profile) { location.reload(); } });
 });
+
+
+
 
 
 
