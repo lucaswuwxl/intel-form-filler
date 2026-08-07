@@ -1,10 +1,14 @@
-name = "ai-form-filler-license"
+﻿name = "ai-form-filler-license"
 main = "worker.js"
 compatibility_date = "2024-01-01"
 
 [[kv_namespaces]]
-binding = "LICENSES"
+binding = "ORDERS"
 id = "YOUR_KV_NAMESPACE_ID"
 
 [vars]
 GUMROAD_PRODUCT_ID = "qdkbsp"
+ADMIN_TOKEN = "your-admin-password-here"
+PAYJS_MCHID = "your-payjs-merchant-id"
+PRICE_FEN = "1900"
+SECRET = "ai-form-filler-2026"

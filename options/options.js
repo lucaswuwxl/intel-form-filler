@@ -207,6 +207,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  document.getElementById('buyLink').addEventListener('click', function(e) { e.preventDefault(); chrome.tabs.create({ url: 'https://rough-cell-b639.lucaswxl.workers.dev/buy' }); });
   actBtn.addEventListener('click', async function() {
     var key = licKey.value.trim();
     if (!key) { licMsg.textContent = '\u8bf7\u8f93\u5165\u8bb8\u53ef\u8bc1\u5bc6\u94a5'; licMsg.className = 'test-result error'; return; }
@@ -268,6 +269,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   chrome.storage.onChanged.addListener(function(changes) { if (changes.profile) { location.reload(); } });
 });
+
 
 
 
