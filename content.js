@@ -315,19 +315,29 @@ function findLabel(el, form) {
         showToast('请先在扩展设置中配置 API Key', true);
         return;
       }
-      if (storage.aiRecommend === true && storage.licenseActive !== true && getAiDailyCount() >= FREE_AI_DAILY_LIMIT) {
-        showToast('今日 AI 推荐次数已用完（' + FREE_AI_DAILY_LIMIT + ' 次/天），升级 Pro 解锁无限使用', true);
-        return;
-      }
       const profile = storage.profile || {};
+      const aiRecommendOn = storage.aiRecommend === true;
+      const recommendMode = aiRecommendOn && (storage.licenseActive === true || getAiDailyCount() < FREE_AI_DAILY_LIMIT);
+      if (aiRecommendOn && !recommendMode) {
+        showToast('今日 AI 推荐次数已用完，已切换为档案匹配填充', false);
+      }
       console.log('[AIFF] Profile sent to AI:', JSON.stringify(profile));
-      const result = await callAI(storage, fields, profile);
+      const result = await callAI(storage, fields, profile, recommendMode);
       if (!result || Object.keys(result).length === 0) {
         showToast('AI 未返回有效结果，请重试', true);
         return;
       }
-      if (storage.aiRecommend === true && storage.licenseActive !== true && resultHasAiRecommendation(result, profile)) {
-        consumeAiDailyUsage();
+      if (recommendMode) {
+        if (resultHasAiRecommendation(result, profile)) consumeAiDailyUsage();
+      } else if (aiRecommendOn && storage.licenseActive !== true) {
+        const profileVals = Object.keys(profile).map(function(k) { return profile[k]; }).filter(function(v) { return v && String(v).length > 0; });
+        Object.keys(result).forEach(function(k) {
+          if (!profileVals.some(function(pv) { return pv === result[k]; })) delete result[k];
+        });
+        if (Object.keys(result).length === 0) {
+          showToast('档案中没有匹配字段', true);
+          return;
+        }
       }
       if (previewMode) {
         await showPreview(fields, result, form, btn, profile);
@@ -348,12 +358,12 @@ function findLabel(el, form) {
     }
   }
 
-  async function callAI(storage, fields, profile) {
+  async function callAI(storage, fields, profile, recommendMode) {
     return new Promise(function(resolve, reject) {
       function doSend() {
         chrome.runtime.sendMessage({
           type: 'callAI',
-          aiRecommend: storage.aiRecommend,
+          aiRecommend: recommendMode,
           apiEndpoint: storage.apiEndpoint,
           apiKey: storage.apiKey,
           apiModel: storage.apiModel,
