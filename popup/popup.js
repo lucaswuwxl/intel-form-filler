@@ -46,13 +46,15 @@ document.addEventListener('DOMContentLoaded', () => {
       if (cq) cq.textContent = data.licenseActive ? '不限' : (Math.min(data.customFieldCount || 0, 5) + ' / 5');
     });
 
-    chrome.storage.sync.get(['apiKey', 'apiEndpoint', 'profile'], (d2) => {
+    chrome.storage.sync.get(['apiKey', 'apiEndpoint'], (d2) => {
       const hasApi = !!(d2.apiKey && d2.apiEndpoint);
       as.textContent = hasApi ? '已配置' : '未配置';
       as.className = hasApi ? '' : 'muted';
-      const profile = d2.profile || {};
-      const count = Object.values(profile).filter(v => v).length;
-      pf.textContent = count + ' 个字段';
+      chrome.storage.local.get(['profile'], (lp) => {
+        const profile = lp.profile || {};
+        const count = Object.values(profile).filter(v => v).length;
+        pf.textContent = count + ' 个字段';
+      });
       var proBadge = document.getElementById('proBadge');
       chrome.storage.sync.get(['licenseActive'], function(d) {
         proBadge.style.display = d.licenseActive ? 'inline' : 'none';
@@ -64,7 +66,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   tb.addEventListener('click', () => {
     chrome.storage.sync.get(['enabled'], (data) => {
-      chrome.storage.sync.set({ enabled: data.enabled !== false }, refresh);
+      chrome.storage.sync.set({ enabled: data.enabled === false }, refresh);
     });
   });
 

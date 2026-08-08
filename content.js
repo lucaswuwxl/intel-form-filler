@@ -110,16 +110,6 @@ function triggerGlow(form) {
     });
   }
 
-  function triggerGlow(form) {
-    var inputs = form.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), textarea, select');
-    inputs.forEach(function(el, i) {
-      setTimeout(function() {
-        el.classList.add('aff-glow');
-        el.addEventListener('animationend', function() { el.classList.remove('aff-glow'); }, { once: true });
-      }, i * 40);
-    });
-  }
-
 function findLabel(el, form) {
     // For radio/checkbox groups, find the group label
     if (el.type === 'radio' || el.type === 'checkbox') {
@@ -288,8 +278,12 @@ function findLabel(el, form) {
       if (btn.classList.contains('aff-loading')) btn.innerHTML = '<span class="aff-spinner"></span> AI 生成中...';
     }, 400);
     try {
-      const storage = await chrome.storage.sync.get(['profile','apiEndpoint','apiKey','apiModel','aiRecommend','licenseActive']);
-     if ((!storage.apiKey || !storage.apiEndpoint)) {
+      const storage = await chrome.storage.sync.get(['apiEndpoint','apiKey','apiModel','aiRecommend','licenseActive']);
+      const localProfile = await new Promise(function(resolve) {
+        chrome.storage.local.get(['profile'], function(d) { resolve(d.profile || {}); });
+      });
+      storage.profile = localProfile;
+      if ((!storage.apiKey || !storage.apiEndpoint)) {
         showToast('请先在扩展设置中配置 API Key', true);
         return;
       }
@@ -570,11 +564,11 @@ function findLabel(el, form) {
       val = el.value.trim();
     }
     if (!val || val.length < 1 || val.length > 200) return;
-    chrome.storage.sync.get(['profile'], function(d) {
+    chrome.storage.local.get(['profile'], function(d) {
       var profile = d.profile || {};
       if (profile[key] === val) return;
       profile[key] = String(val);
-      chrome.storage.sync.set({ profile: profile }, function() {
+      chrome.storage.local.set({ profile: profile }, function() {
         showToast('已学习: ' + key + ' = ' + val);
       });
     });
@@ -599,7 +593,7 @@ function findLabel(el, form) {
       }
     });
     if (learned > 0) {
-      chrome.storage.sync.set({ profile: profile }, function() {
+      chrome.storage.local.set({ profile: profile }, function() {
         showToast('已学习 ' + learned + ' 个 AI 生成字段');
       });
     }

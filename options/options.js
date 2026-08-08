@@ -54,7 +54,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const defaultIds = Object.keys(defaults);
 
   chrome.storage.sync.get([
-    'apiEndpoint', 'apiKey', 'apiModel', 'apiProvider', 'profile',
+    'apiEndpoint', 'apiKey', 'apiModel', 'apiProvider',
     'previewMode', 'learningMode', 'aiRecommend', 'licenseKey', 'licenseActive'
   ], (data) => {
     const defaultProvider = Object.keys(PROVIDERS)[0];
@@ -82,18 +82,22 @@ document.addEventListener('DOMContentLoaded', () => {
     lm.checked = data.learningMode !== false;
     pm.checked = data.previewMode !== false;
 
-    const profile = data.profile || {};
-    defaultIds.forEach((fid) => {
-      const el = document.getElementById(fid);
-      if (el) el.value = profile[defaults[fid]] || '';
+    chrome.storage.local.get(['profile'], (lp) => {
+      const profile = lp.profile || {};
+      defaultIds.forEach((fid) => {
+        const el = document.getElementById(fid);
+        if (el) el.value = profile[defaults[fid]] || '';
+      });
+      var customKeys = Object.keys(profile).filter(function(k) { return !defaultKeys.includes(k); });
+      if (!isPro && customKeys.length > FREE_CUSTOM_FIELD_LIMIT) customKeys = customKeys.slice(0, FREE_CUSTOM_FIELD_LIMIT);
+      customKeys.forEach(function(key) { addCustomRow(key, profile[key]); });
+      updateCustomQuotaUI();
     });
-    var customKeys = Object.keys(profile).filter(function(k) { return !defaultKeys.includes(k); });
-    if (!isPro && customKeys.length > FREE_CUSTOM_FIELD_LIMIT) customKeys = customKeys.slice(0, FREE_CUSTOM_FIELD_LIMIT);
-    customKeys.forEach(function(key) { addCustomRow(key, profile[key]); });
-    updateCustomQuotaUI();
   });
 
   function addCustomRow(key = '', value = '') {
+    if (Array.isArray(value)) value = value.join(', ');
+    if (typeof value !== 'string') value = String(value == null ? '' : value);
     const row = document.createElement('div');
     row.className = 'custom-row';
     row.innerHTML =
@@ -130,10 +134,10 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   clearBtn.addEventListener('click', () => {
     if (!confirm('确定清除所有自定义字段？')) return;
-    chrome.storage.sync.get(['profile'], (d) => {
+    chrome.storage.local.get(['profile'], (d) => {
       const p = d.profile || {};
       Object.keys(p).forEach((k) => { if (!defaultKeys.includes(k)) delete p[k]; });
-      chrome.storage.sync.set({ profile: p }, () => location.reload());
+      chrome.storage.local.set({ profile: p }, () => location.reload());
     });
   });
 
@@ -245,8 +249,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (data.valid === true) return { valid: true };
       return { valid: false, error: data.error || 'invalid' };
     } catch (e) {
-      console.warn('[AFF] License server unreachable, offline fallback:', e.message || e);
-      return { valid: true, offline: true };
+      console.warn('[AFF] License server unreachable:', e.message || e);
+      return { valid: false, error: 'network_error' };
     }
   }
 
@@ -270,7 +274,7 @@ document.addEventListener('DOMContentLoaded', () => {
       actBtn.classList.remove('btn-loading');
       actBtn.disabled = false;
       actBtn.textContent = '激活';
-      licMsg.textContent = valid.error === 'already_activated' ? '该激活码已被使用' : '✘ 无效的许可证密钥';
+      licMsg.textContent = valid.error === 'already_activated' ? '该激活码已被使用' : (valid.error === 'network_error' ? '无法连接激活服务器，请检查网络后重试' : '✘ 无效的许可证密钥');
       licMsg.className = 'test-result error';
     }
   });
@@ -323,11 +327,11 @@ document.addEventListener('DOMContentLoaded', () => {
       apiKey: ak.value.trim(),
       apiModel: am.value.trim(),
       apiProvider: ap.value,
-      profile: profile,
       previewMode: pm.checked,
       learningMode: lm.checked,
       aiRecommend: ar.checked,
-    }, () => {
+    });
+    chrome.storage.local.set({ profile: profile }, () => {
       sm.textContent = '✔ 已保存';
       sm.classList.add('visible');
       setTimeout(() => sm.classList.remove('visible'), 2000);

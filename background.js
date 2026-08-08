@@ -3,6 +3,24 @@
 const LICENSE_WORKER = 'https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com';
 // Context menu
 chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['all'] }, function() { if (chrome.runtime.lastError) {} });
+function migrateProfileToLocal() {
+  chrome.storage.sync.get(['profile'], (d) => {
+    const syncProfile = d.profile;
+    if (!syncProfile || Object.keys(syncProfile).length === 0) return;
+    chrome.storage.local.get(['profile'], (ld) => {
+      if (ld.profile && Object.keys(ld.profile).length > 0) {
+        chrome.storage.sync.remove(['profile']);
+        return;
+      }
+      chrome.storage.local.set({ profile: syncProfile }, () => {
+        chrome.storage.sync.remove(['profile']);
+      });
+    });
+  });
+}
+migrateProfileToLocal();
+chrome.runtime.onStartup.addListener(() => { migrateProfileToLocal(); });
+
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
     chrome.contextMenus.create({
@@ -13,6 +31,11 @@ chrome.runtime.onInstalled.addListener((details) => {
     chrome.storage.sync.set({
       enabled: true,
       previewMode: true,
+      apiEndpoint: 'https://api.openai.com/v1/chat/completions',
+      apiKey: '',
+      apiModel: 'gpt-4o-mini',
+    });
+    chrome.storage.local.set({
       profile: {
         name: '',
         email: '',
@@ -23,9 +46,6 @@ chrome.runtime.onInstalled.addListener((details) => {
         website: '',
         wechat: '',
       },
-      apiEndpoint: 'https://api.openai.com/v1/chat/completions',
-      apiKey: '',
-      apiModel: 'gpt-4o-mini',
     });
     chrome.runtime.openOptionsPage();
   }
@@ -40,7 +60,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   }
 });
 
-// Keyboard shortcut: Alt+Shift+F triggers fill on active tab
+// Keyboard shortcut: Ctrl+Shift+X triggers fill on active tab
 chrome.commands.onCommand.addListener((command) => {
   if (command === 'ai-fill') {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
@@ -58,10 +78,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message.type === 'getStatus') {
     chrome.storage.sync.get(
-      ['enabled', 'previewMode', 'totalCount', 'licenseActive', 'aiTotalUsage', 'licenseKey', 'profile'],
+      ['enabled', 'previewMode', 'totalCount', 'licenseActive', 'aiTotalUsage', 'licenseKey'],
       async (data) => {
+        const profile = await new Promise(function(resolve) {
+          chrome.storage.local.get(['profile'], function(d) { resolve(d.profile || {}); });
+        });
         const DEFAULT_KEYS = ['name', 'email', 'phone', 'company', 'position', 'address', 'website', 'wechat'];
-        const customCount = Object.keys(data.profile || {}).filter(function(k) { return DEFAULT_KEYS.indexOf(k) === -1; }).length;
+        const customCount = Object.keys(profile).filter(function(k) { return DEFAULT_KEYS.indexOf(k) === -1; }).length;
         let usage = data.aiTotalUsage || 0;
         let licenseActive = data.licenseActive === true;
         try {

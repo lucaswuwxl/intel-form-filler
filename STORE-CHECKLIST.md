@@ -2,45 +2,49 @@
 
 ## 已完成
 
-- [x] manifest.json 版本 1.2.4，与商店填写版本一致
+- [x] manifest.json 版本 1.2.5，与商店填写版本一致
 - [x] icons 16/48/128 已就绪
 - [x] 截图 5 张：store-assets/screenshots/screenshot-1-form-detection.png ~ screenshot-5-long-text.png
 - [x] 小图 440x280：store-assets/tile-440x280.png
 - [x] 大图 920x680：store-assets/large-920x680.png
-- [x] 隐私政策 URL：https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
+- [x] 隐私政策 URL：https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy（已验证可访问）
 - [x] 打包脚本：tools/package-extension.ps1
-- [x] 已生成 release/ai-form-filler-1.2.4.zip
+- [x] 已生成 release/ai-form-filler-1.2.5.zip
 - [x] zip 已检查，不含 worker/、cloudbase/、.env、wrangler.toml、store-assets/
+- [x] JS 语法检查通过（background/content/options/popup）
+- [x] 真实 Chromium 加载测试 9/9 通过（manifest/options/popup/content 按钮与点击反馈）
+- [x] jsdom 冒烟测试 22/22 通过（档案 local 存储、开关切换、AI 填充预览）
+- [x] 修复：暂停/启用开关、个人档案改存 local（长文本不再超 sync 8KB 配额）、激活失败不降级为本地通过
+
+## 商店填写文案
+
+- 名称：AI Form Filler - 智能填表助手
+- 简短描述（132 字内）：一键识别网页表单，AI 智能填充。支持自定义个人信息档案，兼容 DeepSeek、通义千问、OpenAI 等主流大模型，隐私优先，数据直连你配置的 API。
+- 详细描述：使用 store-description.md 的内容
+- 类别：效率工具
+- 语言：中文（简体）
+- 版本：1.2.5
+- 隐私政策 URL：https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
+- 数据使用：如实填写——本扩展会处理用户数据（详见隐私政策），不要选择“不收集任何数据”
+
+## 权限理由（审核表里照抄）
+
+| 权限 | 理由 |
+|------|------|
+| storage | 在浏览器本地保存用户设置和个人信息档案 |
+| activeTab | 读取当前页面表单结构并注入 AI 填充按钮 |
+| contextMenus | 在右键菜单提供“AI 填充”入口 |
+| identity | Pro 激活时获取 Chrome 登录账号信息，用于防滥用与售后核验 |
+| host_permissions（所有网站） | 插件需要在你访问的任意网页识别表单并执行填充，这是核心功能所必需 |
+| all_frames | 表单可能出现在 iframe 中（如内嵌登录/支付表单），需要识别所有框架 |
 
 ## 需要你手动完成
 
 1. 注册 Chrome Web Store 开发者账号：https://chrome.google.com/webstore/devconsole
    - 一次性 5 美元，需要真实姓名/地址，通常需要国际支付方式
-2. 上传 release/ai-form-filler-1.2.4.zip
-3. 按 store-listing.md / store-description.md 填写商店详情
+2. 上传 release/ai-form-filler-1.2.5.zip
+3. 按上方文案填写商店详情
 4. 提交审核
-
-## 商店详情要点
-
-- 名称：AI Form Filler - 智能填表助手
-- 类别：效率工具
-- 语言：中文（简体）
-- 数据使用：如实填写，本扩展会处理用户数据，不要选择“不收集任何数据”
-
-## 权限说明（审核时使用）
-
-| 权限 | 原因 |
-|------|------|
-| storage | 本地存储用户设置和个人信息 |
-| activeTab | 读取当前页面表单结构 |
-| identity | Pro 激活时获取 Chrome 账号信息用于防滥用 |
-| host_permissions | 在所有网页注入 AI 填充按钮 |
-
-## 定价建议
-
-- 免费版：5 个自定义字段 + AI 推荐共 10 次（终身）
-- Pro：闲鱼购买激活码解锁无限自定义字段、无限 AI 推荐、学习模式
-- 收款渠道：闲鱼（当前）/ 面包多自动发码（备选）
 
 ## 政策风险提示
 
