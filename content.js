@@ -9,14 +9,19 @@
   let isEnabled = true;
   let dailyCount = 0;
   let previewMode = true;
+  let licenseActive = false;
+  let aiDailyUsage = { date: '', count: 0 };
+  const FREE_AI_DAILY_LIMIT = 5;
 
   function loadSettings() {
     chrome.storage.sync.get(
-      ['enabled', 'totalCount', 'previewMode'],
+      ['enabled', 'totalCount', 'previewMode', 'licenseActive', 'aiDailyUsage'],
       (data) => {
         isEnabled = data.enabled !== false;
         previewMode = data.previewMode !== false;
         dailyCount = data.totalCount || 0;
+        licenseActive = data.licenseActive === true;
+        aiDailyUsage = data.aiDailyUsage && typeof data.aiDailyUsage === 'object' ? data.aiDailyUsage : { date: '', count: 0 };
       }
     );
   }
@@ -27,7 +32,35 @@
     
     
     if (changes.previewMode) previewMode = changes.previewMode.newValue !== false;
+    if (changes.licenseActive) licenseActive = changes.licenseActive.newValue === true;
+    if (changes.aiDailyUsage) aiDailyUsage = changes.aiDailyUsage.newValue || { date: '', count: 0 };
   });
+
+  function getTodayStr() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function getAiDailyCount() {
+    if (!aiDailyUsage || aiDailyUsage.date !== getTodayStr()) return 0;
+    return aiDailyUsage.count || 0;
+  }
+
+  function consumeAiDailyUsage() {
+    const today = getTodayStr();
+    const usage = aiDailyUsage && aiDailyUsage.date === today ? aiDailyUsage : { date: today, count: 0 };
+    usage.count = (usage.count || 0) + 1;
+    aiDailyUsage = usage;
+    chrome.storage.sync.set({ aiDailyUsage: usage });
+  }
+
+  function resultHasAiRecommendation(result, profile) {
+    const profileVals = Object.keys(profile || {}).map(function(k) { return profile[k]; }).filter(function(v) { return v && String(v).length > 0; });
+    return Object.keys(result).some(function(k) {
+      const v = result[k];
+      return v && profileVals.indexOf(v) === -1;
+    });
+  }
 
   function extractFields(form) {
     const fields = [];
@@ -277,9 +310,13 @@ function findLabel(el, form) {
       if (btn.classList.contains('aff-loading')) btn.innerHTML = '<span class="aff-spinner"></span> AI 生成中...';
     }, 400);
     try {
-      const storage = await chrome.storage.sync.get(['profile','apiEndpoint','apiKey','apiModel','aiRecommend']);
+      const storage = await chrome.storage.sync.get(['profile','apiEndpoint','apiKey','apiModel','aiRecommend','licenseActive']);
      if ((!storage.apiKey || !storage.apiEndpoint)) {
         showToast('请先在扩展设置中配置 API Key', true);
+        return;
+      }
+      if (storage.aiRecommend === true && storage.licenseActive !== true && getAiDailyCount() >= FREE_AI_DAILY_LIMIT) {
+        showToast('今日 AI 推荐次数已用完（' + FREE_AI_DAILY_LIMIT + ' 次/天），升级 Pro 解锁无限使用', true);
         return;
       }
       const profile = storage.profile || {};
@@ -288,6 +325,9 @@ function findLabel(el, form) {
       if (!result || Object.keys(result).length === 0) {
         showToast('AI 未返回有效结果，请重试', true);
         return;
+      }
+      if (storage.aiRecommend === true && storage.licenseActive !== true && resultHasAiRecommendation(result, profile)) {
+        consumeAiDailyUsage();
       }
       if (previewMode) {
         await showPreview(fields, result, form, btn, profile);

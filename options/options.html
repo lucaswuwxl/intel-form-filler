@@ -47,7 +47,7 @@
 
 <section class="section">
 <h2>Pro 许可证</h2>
-<p class="desc">输入许可证密钥解锁全部功能：自定义字段、AI 推荐、学习模式、无限使用</p>
+<p class="desc">输入许可证密钥解锁无限自定义字段、无限 AI 推荐与学习模式</p>
 <div class="field">
 <div class="input-row">
 <input type="text" id="licenseKey" placeholder="Gumroad 密钥 / AFF-XXXX-XXXX-XXXX" style="text-transform:uppercase;letter-spacing:1px">
@@ -60,7 +60,7 @@
 
 <section class="section">
 <h2>个人信息档案</h2>
-<p class="desc">AI 会根据这些信息智能匹配表单字段。支持任意自定义字段。</p>
+<p class="desc">AI 会根据这些信息智能匹配表单字段。免费版支持 5 个自定义字段，升级 Pro 后不限。</p>
 <div class="field"><label for="profileName">姓名</label><input type="text" id="profileName" placeholder="张三"></div>
 <div class="field"><label for="profileEmail">邮箱</label><input type="email" id="profileEmail" placeholder="zhangsan@example.com"></div>
 <div class="field"><label for="profilePhone">手机号</label><input type="tel" id="profilePhone" placeholder="13800138000"></div>
@@ -71,16 +71,17 @@
 <div class="field"><label for="profileWechat">微信号</label><input type="text" id="profileWechat" placeholder="wxid_..."></div>
 <div class="section-divider" id="proCustomFields">
   <span>自定义字段</span>
+  <span id="customQuotaText" style="font-size:11px;color:#888"></span>
   <button id="addCustomBtn" class="btn-sm btn-add">+ 添加</button>
   <button id="clearCustomBtn" class="btn-sm btn-del" style="font-size:11px">清除全部</button>
 </div>
 <div id="customFields"></div>
-<div id="proLocked" style="display:none;padding:12px;text-align:center;color:#888;font-size:12px;border:1px dashed #3a3a5e;border-radius:8px">Pro 专属功能，请输入许可证激活</div>
+<div id="proLocked" style="display:none;padding:12px;text-align:center;color:#888;font-size:12px;border:1px dashed #3a3a5e;border-radius:8px">免费版额度：最多 5 个自定义字段、每天 5 次 AI 推荐。升级 Pro 解锁无限使用。</div>
 </section>
 
 <section class="section">
 <h2>行为设置</h2>
-<div class="field" id="proAiRec"><label class="checkbox-label"><input type="checkbox" id="aiRecommend" disabled> AI 推荐（档案中没有的字段由 AI 智能生成建议值）</label></div>
+<div class="field" id="proAiRec"><label class="checkbox-label"><input type="checkbox" id="aiRecommend"> AI 推荐（档案中没有的字段由 AI 智能生成建议值，免费版每天 5 次）</label></div>
 <div class="field" id="proLearning"><label class="checkbox-label"><input type="checkbox" id="learningMode" disabled> 学习模式（修改 AI 填充的字段时自动保存到档案）</label></div>
 <div class="field"><label class="checkbox-label"><input type="checkbox" id="previewMode" checked> 填充前预览（推荐开启）</label></div>
 </section>
@@ -91,7 +92,7 @@
 </div>
 
 <footer>
-<p>AI Form Filler v1.1 — 支持自定义字段</p>
+<p>AI Form Filler v1.2 — 免费版：5 个自定义字段、每日 5 次 AI 推荐</p>
 </footer>
 </div>
 <script src="options.js"></script>

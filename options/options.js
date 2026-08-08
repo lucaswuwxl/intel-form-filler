@@ -19,6 +19,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const clearBtn = document.getElementById('clearCustomBtn');
   const addBtn = document.getElementById('addCustomBtn');
   const customContainer = document.getElementById('customFields');
+  const FREE_CUSTOM_FIELD_LIMIT = 5;
+  let isPro = false;
 
   const PROVIDERS = {
     deepseek: { url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-v4-flash' },
@@ -85,9 +87,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById(fid);
       if (el) el.value = profile[defaults[fid]] || '';
     });
-    Object.keys(profile).forEach((key) => {
-      if (!defaultKeys.includes(key)) addCustomRow(key, profile[key]);
-    });
+    var customKeys = Object.keys(profile).filter(function(k) { return !defaultKeys.includes(k); });
+    if (!isPro && customKeys.length > FREE_CUSTOM_FIELD_LIMIT) customKeys = customKeys.slice(0, FREE_CUSTOM_FIELD_LIMIT);
+    customKeys.forEach(function(key) { addCustomRow(key, profile[key]); });
+    updateCustomQuotaUI();
   });
 
   function addCustomRow(key = '', value = '') {
@@ -97,11 +100,34 @@ document.addEventListener('DOMContentLoaded', () => {
       '<input type="text" class="custom-key" placeholder="字段名" value="' + escapeAttr(key) + '">' +
       '<input type="text" class="custom-value" placeholder="值" value="' + escapeAttr(value) + '">' +
       '<button class="btn-sm btn-del" title="删除">✕</button>';
-    row.querySelector('.btn-del').addEventListener('click', () => row.remove());
+    row.querySelector('.btn-del').addEventListener('click', () => {
+      row.remove();
+      updateCustomQuotaUI();
+    });
     customContainer.appendChild(row);
+    updateCustomQuotaUI();
   }
 
-  addBtn.addEventListener('click', () => addCustomRow());
+  function updateCustomQuotaUI() {
+    const count = customContainer.querySelectorAll('.custom-row').length;
+    const quotaEl = document.getElementById('customQuotaText');
+    if (isPro) {
+      if (quotaEl) quotaEl.textContent = count + ' 个（Pro 无限）';
+      addBtn.disabled = false;
+    } else {
+      if (quotaEl) quotaEl.textContent = count + ' / ' + FREE_CUSTOM_FIELD_LIMIT + '（免费版）';
+      addBtn.disabled = count >= FREE_CUSTOM_FIELD_LIMIT;
+    }
+  }
+
+  addBtn.addEventListener('click', () => {
+    if (!isPro && customContainer.querySelectorAll('.custom-row').length >= FREE_CUSTOM_FIELD_LIMIT) {
+      const msg = document.getElementById('customQuotaText');
+      if (msg) msg.textContent = '免费版最多 ' + FREE_CUSTOM_FIELD_LIMIT + ' 个自定义字段，升级 Pro 解锁无限';
+      return;
+    }
+    addCustomRow();
+  });
   clearBtn.addEventListener('click', () => {
     if (!confirm('确定清除所有自定义字段？')) return;
     chrome.storage.sync.get(['profile'], (d) => {
@@ -253,6 +279,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   function updateProUI(active) {
+    isPro = active;
     const lockEl = document.getElementById('proLocked');
     const customDiv = document.getElementById('customFields');
     const addBtnEl = document.getElementById('addCustomBtn');
@@ -266,11 +293,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (lmCb) lmCb.disabled = false;
     } else {
       if (lockEl) lockEl.style.display = '';
-      if (customDiv) customDiv.style.display = 'none';
-      if (addBtnEl) addBtnEl.style.display = 'none';
-      if (arCb) { arCb.disabled = true; arCb.checked = false; }
+      if (customDiv) customDiv.style.display = '';
+      if (addBtnEl) addBtnEl.style.display = '';
+      if (arCb) arCb.disabled = false;
       if (lmCb) { lmCb.disabled = true; lmCb.checked = false; }
     }
+    updateCustomQuotaUI();
   }
 
   sb.addEventListener('click', () => {
@@ -280,7 +308,14 @@ document.addEventListener('DOMContentLoaded', () => {
       const val = el ? el.value.trim() : '';
       if (val) profile[defaults[fid]] = val;
     });
-    Object.assign(profile, getCustomFields());
+    const customFields = getCustomFields();
+    if (!isPro) {
+      const keys = Object.keys(customFields);
+      if (keys.length > FREE_CUSTOM_FIELD_LIMIT) {
+        keys.slice(FREE_CUSTOM_FIELD_LIMIT).forEach(function(k) { delete customFields[k]; });
+      }
+    }
+    Object.assign(profile, customFields);
     chrome.storage.sync.set({
       apiEndpoint: ae.value.trim(),
       apiKey: ak.value.trim(),

@@ -58,13 +58,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message.type === 'getStatus') {
     chrome.storage.sync.get(
-      ['enabled', 'previewMode', 'totalCount'],
+      ['enabled', 'previewMode', 'totalCount', 'licenseActive', 'aiDailyUsage', 'profile'],
       (data) => {
         
+        const d = new Date();
+        const today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        const usage = data.aiDailyUsage && data.aiDailyUsage.date === today ? (data.aiDailyUsage.count || 0) : 0;
+        const DEFAULT_KEYS = ['name', 'email', 'phone', 'company', 'position', 'address', 'website', 'wechat'];
+        const customCount = Object.keys(data.profile || {}).filter(function(k) { return DEFAULT_KEYS.indexOf(k) === -1; }).length;
         sendResponse({
           enabled: data.enabled !== false,
           dailyCount: data.totalCount || 0,
-        previewMode: data.previewMode !== false,
+          previewMode: data.previewMode !== false,
+          licenseActive: data.licenseActive === true,
+          aiDailyUsage: usage,
+          aiDailyLimit: 5,
+          aiDailyRemaining: Math.max(0, 5 - usage),
+          customFieldCount: customCount,
+          customFieldLimit: 5,
+          customFieldRemaining: Math.max(0, 5 - customCount),
         });
       }
     );
@@ -74,6 +86,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 
 async function handleCallAI(msg) {
+  if (msg.aiRecommend === true) {
+    const st = await chrome.storage.sync.get(['licenseActive', 'aiDailyUsage']);
+    if (st.licenseActive !== true) {
+      const d = new Date();
+      const today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const usage = st.aiDailyUsage && st.aiDailyUsage.date === today ? (st.aiDailyUsage.count || 0) : 0;
+      if (usage >= 5) {
+        throw new Error('今日 AI 推荐次数已用完（5 次/天），升级 Pro 解锁无限使用');
+      }
+    }
+  }
   const fieldDescriptions = msg.fields.map((f, i) => {
     const parts = [];
     if (f.label) parts.push('label: "' + f.label + '"');
