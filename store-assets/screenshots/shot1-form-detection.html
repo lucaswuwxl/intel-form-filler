@@ -1,0 +1,31 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1280px;height:800px;background:#eef2f7;font-family:"Segoe UI",system-ui,"Microsoft YaHei",sans-serif;overflow:hidden}
+.browser{height:40px;background:#f7f8fa;border-bottom:1px solid #d9dee6;display:flex;align-items:center;padding:0 18px;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%}
+.urlbar{flex:1;max-width:720px;height:24px;background:#fff;border:1px solid #d9dee6;border-radius:12px;font-size:12px;color:#7b8494;display:flex;align-items:center;padding:0 12px}
+.wrap{display:flex;align-items:center;justify-content:center;height:760px}
+.card{width:760px;background:#fff;border:1px solid #dde3ea;border-radius:10px;box-shadow:0 8px 30px rgba(30,41,59,.08);padding:36px 42px;position:relative}
+h1{font-size:24px;color:#172033;margin-bottom:6px}
+.sub{color:#66707f;font-size:14px;margin-bottom:24px}
+label{display:block;font-size:13px;color:#425066;margin:14px 0 6px}
+input{width:100%;height:44px;border:1px solid #cdd6e0;border-radius:8px;padding:0 14px;font-size:15px;color:#172033}
+.row{display:flex;gap:16px}.row>div{flex:1}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:44px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-size:15px;padding:0 26px;margin-top:22px}
+.hint{font-size:12px;color:#8b95a7;margin-top:10px}
+.hl{outline:2px solid #3b82f6;outline-offset:2px;border-radius:4px}
+.fab{position:absolute;right:-16px;bottom:74px;background:#fff;border:1px solid #e3e8ef;box-shadow:0 6px 20px rgba(30,41,59,.14);border-radius:999px;padding:12px 18px;display:flex;align-items:center;gap:8px;font-size:15px;color:#172033;white-space:nowrap}
+.fab .spark{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#4285f4,#34a853,#fbbc05,#ea4335);display:flex;align-items:center;justify-content:center;color:#fff;font-size:16px}
+.fab b{font-weight:600}
+</style></head><body>
+<div class="browser"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><div class="urlbar">https://example.com/signup</div></div>
+<div class="wrap"><div class="card">
+<h1>创建账号</h1><div class="sub">填写你的个人信息，几秒钟完成注册</div>
+<div class="row"><div><label>姓名</label><input class="hl" value=""></div><div><label>邮箱</label><input class="hl" value=""></div></div>
+<div class="row"><div><label>手机号</label><input class="hl" value=""></div><div><label>公司</label><input class="hl" value=""></div></div>
+<div class="row"><div><label>职位</label><input class="hl" value=""></div><div><label>所在城市</label><input class="hl" value=""></div></div>
+<button class="btn">注册</button>
+<div class="hint">检测到 6 个可填充字段，点击右下角按钮一键填写</div>
+<div class="fab"><span class="spark">✦</span><b>AI 填充</b></div>
+</div></div>
+</body></html>
