@@ -73,6 +73,116 @@ function clientMeta(request, payload) {
 
 
 
+// ---------- AI recommend proxy & server-side quota ----------
+const FREE_AI_LIMIT = 10;
+const FREE_AI_IP_DAILY_LIMIT = 30;
+
+function defaultAllowedAiEndpoints() {
+  return [
+    'https://api.deepseek.com/chat/completions',
+    'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
+    'https://api.openai.com/v1/chat/completions',
+    'https://open.bigmodel.cn/api/paas/v4/chat/completions',
+    'https://api.moonshot.cn/v1/chat/completions',
+  ];
+}
+
+function isAllowedAiEndpoint(env, endpoint) {
+  const extras = String(env.ALLOWED_AI_ENDPOINTS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const target = String(endpoint || '').replace(/\/+$/, '');
+  return defaultAllowedAiEndpoints().concat(extras).some(e => target === String(e).replace(/\/+$/, ''));
+}
+
+function describeField(f, i) {
+  const parts = [];
+  if (f.label) parts.push('label: "' + f.label + '"');
+  if (f.type) parts.push('type: "' + f.type + '"');
+  if (f.placeholder) parts.push('placeholder: "' + f.placeholder + '"');
+  if (f.name) parts.push('name: "' + f.name + '"');
+  if (f.required) parts.push('required: true');
+  if (f.options) parts.push('options: [' + f.options + ']');
+  if (f.type === 'radio' && f.radioOptions) parts.push('options: [' + f.radioOptions + ']');
+  if (f.type === 'checkbox' && f.checkboxOptions) parts.push('options: [' + f.checkboxOptions + ']');
+  return 'Field ' + i + ': ' + parts.join(', ');
+}
+
+function buildRecommendRequest(payload) {
+  const fields = Array.isArray(payload.fields) ? payload.fields : [];
+  const profile = payload.profile && typeof payload.profile === 'object' ? payload.profile : {};
+  const fieldDescriptions = fields.map(describeField).join('\n');
+  const profileEntries = Object.entries(profile).filter(e => e[1]).map(function(e) {
+    var val = String(e[1]);
+    if (val.length > 80) val = val.slice(0, 80) + '...';
+    return [e[0], val];
+  });
+  const profileStr = profileEntries.length > 0
+    ? profileEntries.map(e => '- ' + e[0] + ': ' + e[1]).join('\n')
+    : '(未设置个人信息)';
+  const systemPrompt = 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers.';
+  const userMessage = 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
+  return {
+    model: payload.apiModel || 'gpt-4o-mini',
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userMessage },
+    ],
+    temperature: 0.1,
+    max_tokens: 4000,
+    thinking: { type: 'disabled' },
+  };
+}
+
+function extractJsonContent(content) {
+  var clean = String(content || '').replace(/\{\{JSON\}?\}?/gi, '').replace(/\{\{\/JSON\}?\}?/gi, '').replace(/```json\s*/gi, '').replace(/```/g, '').trim();
+  var s = clean.indexOf('{');
+  if (s < 0) return null;
+  var d = 0;
+  for (var i = s; i < clean.length; i++) {
+    if (clean[i] === '{') d++;
+    if (clean[i] === '}') d--;
+    if (d === 0) return clean.slice(s, i + 1);
+  }
+  return null;
+}
+
+async function callRecommendModel(payload) {
+  const body = buildRecommendRequest(payload);
+  const resp = await fetch(payload.apiEndpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer ' + payload.apiKey,
+    },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) {
+    const text = await resp.text();
+    throw new Error('API error ' + resp.status + ': ' + text.slice(0, 200));
+  }
+  const data = await resp.json();
+  const content = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content || '';
+  const jsonStr = extractJsonContent(content);
+  if (!jsonStr) throw new Error('AI returned no valid JSON. Please try again.');
+  return JSON.parse(jsonStr);
+}
+
+async function getAiUsage(env, deviceId) {
+  const raw = await env.LICENSES.get('usage:' + deviceId);
+  if (!raw) return { count: 0 };
+  try { return JSON.parse(raw); } catch (e) { return { count: 0 }; }
+}
+
+async function bumpAiUsage(env, deviceId, usage) {
+  await env.LICENSES.put('usage:' + deviceId, JSON.stringify({ count: usage, updated_at: Date.now() }));
+}
+
+function ipDailyKey(request) {
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return 'usage-ip:' + d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()) + ':' + ip;
+}
+
 // ---------- Alipay OpenAPI v2 (RSA2) helpers ----------
 const ALIPAY_PROD_GATEWAY = "https://openapi.alipay.com/gateway.do";
 const ALIPAY_SANDBOX_GATEWAY = "https://openapi-sandbox.dl.alipaydev.com/gateway.do";
@@ -1011,7 +1121,7 @@ export default {
           ? await env.LICENSES.list({ cursor, limit: 1000 })
           : await env.LICENSES.list({ limit: 1000 });
         for (const item of page.keys) {
-          if (!String(item.name).startsWith("order:")) keys.push(item.name);
+          if (!String(item.name).startsWith("order:") && !String(item.name).startsWith("usage:") && !String(item.name).startsWith("usage-ip:")) keys.push(item.name);
         }
         cursor = page.list_complete ? null : page.cursor;
       } while (cursor);
@@ -1111,6 +1221,94 @@ export default {
       Object.assign(record, meta);
       await env.LICENSES.put(key, JSON.stringify(record));
       return json({ valid: true });
+    }
+    if (url.pathname === "/api/ai/recommend" && request.method === "POST") {
+      let payload = {};
+      try { payload = await request.json(); } catch (e) { return json({ ok: false, error: "bad_json" }, 400); }
+      const deviceId = String(payload.device_id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+      const apiEndpoint = String(payload.apiEndpoint || "");
+      const apiKey = String(payload.apiKey || "");
+      const apiModel = String(payload.apiModel || "");
+      const fields = Array.isArray(payload.fields) ? payload.fields.slice(0, 100) : [];
+      const profile = payload.profile && typeof payload.profile === "object" ? payload.profile : {};
+      if (!deviceId || !apiKey || !apiEndpoint || !fields.length) {
+        return json({ ok: false, error: "missing_params" }, 400);
+      }
+      if (!isAllowedAiEndpoint(env, apiEndpoint)) {
+        return json({ ok: false, error: "endpoint_not_allowed" }, 403);
+      }
+      const key = normalizeLicenseKey(payload.license_key);
+      let isPro = false;
+      if (key) {
+        const raw = await env.LICENSES.get(key);
+        if (!raw) return json({ ok: false, error: "license_not_activated" }, 403);
+        let data = {};
+        try { data = JSON.parse(raw); } catch (e) {}
+        if (!(data.activated || Number(data.activated_at) > 0)) {
+          return json({ ok: false, error: "license_not_activated" }, 403);
+        }
+        if (data.device_id && data.device_id !== deviceId) {
+          return json({ ok: false, error: "device_not_bound" }, 403);
+        }
+        isPro = true;
+      }
+      let usage = 0;
+      if (!isPro) {
+        const rec = await getAiUsage(env, deviceId);
+        usage = rec.count || 0;
+        if (usage >= FREE_AI_LIMIT) {
+          return json({ ok: false, error: "quota_exhausted", usage: usage, remaining: 0 }, 429);
+        }
+        const ipRaw = await env.LICENSES.get(ipDailyKey(request));
+        if (Number(ipRaw || 0) >= FREE_AI_IP_DAILY_LIMIT) {
+          return json({ ok: false, error: "rate_limited" }, 429);
+        }
+      }
+      let result;
+      try {
+        result = await callRecommendModel({ apiEndpoint, apiKey, apiModel, fields, profile });
+      } catch (e) {
+        return json({ ok: false, error: e.message || "model_call_failed" }, 502);
+      }
+      if (!result || typeof result !== "object" || Object.keys(result).length === 0) {
+        return json({ ok: false, error: "empty_result" }, 502);
+      }
+      const profileVals = Object.values(profile).filter(v => v && String(v).length > 0);
+      const hasRecommendation = Object.values(result).some(v => v && profileVals.indexOf(v) === -1);
+      if (!isPro && hasRecommendation) {
+        usage = usage + 1;
+        await bumpAiUsage(env, deviceId, usage);
+        const ipKey = ipDailyKey(request);
+        const ipRaw = await env.LICENSES.get(ipKey);
+        await env.LICENSES.put(ipKey, String((Number(ipRaw) || 0) + 1));
+      }
+      return json({
+        ok: true,
+        result: result,
+        usage: isPro ? undefined : usage,
+        remaining: isPro ? undefined : Math.max(0, FREE_AI_LIMIT - usage),
+        pro: isPro,
+      });
+    }
+    if (url.pathname === "/api/ai/status" && request.method === "POST") {
+      let payload = {};
+      try { payload = await request.json(); } catch (e) {}
+      const deviceId = String(payload.device_id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+      const key = normalizeLicenseKey(payload.license_key);
+      let pro = false;
+      if (key) {
+        const raw = await env.LICENSES.get(key);
+        if (raw) {
+          try {
+            const data = JSON.parse(raw);
+            pro = !!(data.activated || Number(data.activated_at) > 0);
+          } catch (e) {}
+        }
+      }
+      if (!deviceId) return json({ ok: false, error: "device_required" }, 400);
+      const rec = await getAiUsage(env, deviceId);
+      const usage = rec.count || 0;
+      return json({ ok: true, pro: pro, usage: usage, limit: FREE_AI_LIMIT, remaining: pro ? -1 : Math.max(0, FREE_AI_LIMIT - usage) });
     }
     return new Response("Not found", { status: 404, headers: CORS });
   },

@@ -1,4 +1,5 @@
 // ===== AI Form Filler Background Service Worker =====
+const LICENSE_WORKER = 'https://ai-form-filler-license.lucaswxl.workers.dev';
 // Context menu
 chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['all'] });
 chrome.runtime.onInstalled.addListener((details) => {
@@ -58,20 +59,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message.type === 'getStatus') {
     chrome.storage.sync.get(
-      ['enabled', 'previewMode', 'totalCount', 'licenseActive', 'aiTotalUsage', 'profile'],
-      (data) => {
-        
-        const usage = data.aiTotalUsage || 0;
+      ['enabled', 'previewMode', 'totalCount', 'licenseActive', 'aiTotalUsage', 'licenseKey', 'profile'],
+      async (data) => {
         const DEFAULT_KEYS = ['name', 'email', 'phone', 'company', 'position', 'address', 'website', 'wechat'];
         const customCount = Object.keys(data.profile || {}).filter(function(k) { return DEFAULT_KEYS.indexOf(k) === -1; }).length;
+        let usage = data.aiTotalUsage || 0;
+        let licenseActive = data.licenseActive === true;
+        try {
+          const deviceId = await getDeviceId();
+          const resp = await fetch(LICENSE_WORKER + '/api/ai/status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ device_id: deviceId, license_key: data.licenseKey || '' }),
+          });
+          const sd = await resp.json();
+          if (sd && sd.ok) {
+            licenseActive = sd.pro === true;
+            if (typeof sd.usage === 'number') usage = sd.usage;
+            chrome.storage.sync.set({ aiTotalUsage: usage });
+          }
+        } catch (e) {}
         sendResponse({
           enabled: data.enabled !== false,
           dailyCount: data.totalCount || 0,
           previewMode: data.previewMode !== false,
-          licenseActive: data.licenseActive === true,
+          licenseActive: licenseActive,
           aiTotalUsage: usage,
           aiTotalLimit: 10,
-          aiTotalRemaining: Math.max(0, 10 - usage),
+          aiTotalRemaining: licenseActive ? -1 : Math.max(0, 10 - usage),
           customFieldCount: customCount,
           customFieldLimit: 5,
           customFieldRemaining: Math.max(0, 5 - customCount),
@@ -82,16 +97,75 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 });
 
+function getDeviceId() {
+  return new Promise(function(resolve) {
+    chrome.storage.local.get(['affDeviceId'], function(d) {
+      var id = d.affDeviceId || '';
+      if (id) { resolve(id); return; }
+      id = 'dev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      chrome.storage.local.set({ affDeviceId: id }, function() { resolve(id); });
+    });
+  });
+}
+
+function getBrowserProfileInfo() {
+  return new Promise(function(resolve) {
+    if (!chrome.identity || typeof chrome.identity.getProfileUserInfo !== 'function') {
+      resolve({ profile_email: '', profile_id: '' });
+      return;
+    }
+    try {
+      chrome.identity.getProfileUserInfo(function(info) {
+        resolve({ profile_email: (info && info.email) || '', profile_id: (info && info.id) || '' });
+      });
+    } catch (e) {
+      resolve({ profile_email: '', profile_id: '' });
+    }
+  });
+}
 
 async function handleCallAI(msg) {
   if (msg.aiRecommend === true) {
-    const st = await chrome.storage.sync.get(['licenseActive', 'aiTotalUsage']);
+    const st = await chrome.storage.sync.get(['licenseActive', 'aiTotalUsage', 'licenseKey']);
     if (st.licenseActive !== true) {
       const usage = st.aiTotalUsage || 0;
       if (usage >= 10) {
         throw new Error('AI 推荐次数已用完（共 10 次），解锁 Pro 使用无限推荐');
       }
     }
+    const deviceId = await getDeviceId();
+    const profileInfo = await getBrowserProfileInfo();
+    const resp = await fetch(LICENSE_WORKER + '/api/ai/recommend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        license_key: st.licenseKey || '',
+        device_id: deviceId,
+        profile_email: profileInfo.profile_email,
+        profile_id: profileInfo.profile_id,
+        apiEndpoint: msg.apiEndpoint,
+        apiKey: msg.apiKey,
+        apiModel: msg.apiModel,
+        fields: msg.fields,
+        profile: msg.profile,
+      }),
+    });
+    const data = await resp.json();
+    if (!data || data.ok !== true) {
+      if (data && typeof data.usage === 'number') {
+        chrome.storage.sync.set({ aiTotalUsage: data.usage });
+      }
+      const errCode = data && data.error;
+      if (errCode === 'quota_exhausted' || errCode === 'rate_limited') {
+        console.log('[AIFF] Server blocked recommend (' + errCode + '), fallback to basic profile matching');
+        return handleCallAI(Object.assign({}, msg, { aiRecommend: false }));
+      }
+      throw new Error((data && data.error) || '推荐服务调用失败');
+    }
+    if (typeof data.usage === 'number') {
+      chrome.storage.sync.set({ aiTotalUsage: data.usage });
+    }
+    return data.result;
   }
   const fieldDescriptions = msg.fields.map((f, i) => {
     const parts = [];

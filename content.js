@@ -40,19 +40,6 @@
     return aiTotalUsage || 0;
   }
 
-  function consumeAiTotalUsage() {
-    aiTotalUsage = (aiTotalUsage || 0) + 1;
-    chrome.storage.sync.set({ aiTotalUsage: aiTotalUsage });
-  }
-
-  function resultHasAiRecommendation(result, profile) {
-    const profileVals = Object.keys(profile || {}).map(function(k) { return profile[k]; }).filter(function(v) { return v && String(v).length > 0; });
-    return Object.keys(result).some(function(k) {
-      const v = result[k];
-      return v && profileVals.indexOf(v) === -1;
-    });
-  }
-
   function extractFields(form) {
     const fields = [];
     const inputs = form.querySelectorAll(
@@ -318,9 +305,7 @@ function findLabel(el, form) {
         showToast('AI 未返回有效结果，请重试', true);
         return;
       }
-      if (recommendMode) {
-        if (resultHasAiRecommendation(result, profile)) consumeAiTotalUsage();
-      } else if (aiRecommendOn && storage.licenseActive !== true) {
+      if (!recommendMode && aiRecommendOn && storage.licenseActive !== true) {
         const profileVals = Object.keys(profile).map(function(k) { return profile[k]; }).filter(function(v) { return v && String(v).length > 0; });
         Object.keys(result).forEach(function(k) {
           if (!profileVals.some(function(pv) { return pv === result[k]; })) delete result[k];

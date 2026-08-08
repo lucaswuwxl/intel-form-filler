@@ -182,6 +182,7 @@ document.addEventListener('DOMContentLoaded', () => {
       id = 'dev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
       localStorage.setItem('_aff_device_id', id);
     }
+    chrome.storage.local.set({ affDeviceId: id });
     return id;
   }
 
