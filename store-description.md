@@ -8,8 +8,6 @@
 
 一键识别网页表单，AI 自动填写。支持自定义个人信息档案，兼容 DeepSeek、阿里百炼、通义千问、OpenAI、智谱、Moonshot 等 OpenAI 兼容 API。
 
-一键识别网页表单，AI 自动填写。支持自定义个人信息档案，兼容 DeepSeek、阿里百炼、通义千问、OpenAI、智谱、Moonshot 等 OpenAI 兼容 API。
-
 ## 你的数据你做主
 
 - 基础填充直接发送到你配置的 AI 服务商，不经过我们的服务器。
@@ -39,4 +37,4 @@
 - 基础填充直连你配置的 AI 服务商
 - AI 推荐经 许可证后端服务 校验后转发，不存储表单内容
 - Pro 激活记录激活码、设备标识、IP 与 Chrome 账号信息，用于防滥用与售后
-- 完整隐私政策见 https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
+- 完整隐私政策见 https://ai-form-filler-license.lucaswxl.workers.dev/privacy

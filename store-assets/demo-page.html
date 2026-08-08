@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>星辰科技 - 客户资料登记</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",Roboto,sans-serif;background:#eef1f6;color:#1f2430;min-height:100vh}
+  .topbar{background:#ffffff;border-bottom:1px solid #e3e8f0;padding:14px 32px;display:flex;align-items:center;gap:12px}
+  .topbar .logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#34a853,#fbbc05 45%,#ea4335 70%,#4285f4);display:flex;align-items:center;justify-content:center;color:#fff;font-size:16px;font-weight:800}
+  .topbar .brand{font-size:15px;font-weight:700;color:#1f2430}
+  .topbar .crumb{font-size:12px;color:#8a93a6}
+  .wrap{max-width:860px;margin:0 auto;padding:28px 24px 56px}
+  .page-head{margin-bottom:20px}
+  .page-head h1{font-size:22px;font-weight:700;color:#141824}
+  .page-head p{font-size:13px;color:#7b8499;margin-top:6px}
+  .card{background:#fff;border:1px solid #e3e8f0;border-radius:12px;padding:24px 26px;margin-bottom:18px;box-shadow:0 1px 4px rgba(20,30,60,.05)}
+  .card h2{font-size:15px;font-weight:700;color:#232a3b;margin-bottom:4px}
+  .card .desc{font-size:12px;color:#98a1b3;margin-bottom:18px}
+  .row{display:flex;gap:16px}
+  .row .field{flex:1}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:12px;color:#5f6879;margin-bottom:6px;font-weight:600}
+  .field label .req{color:#ea4335;margin-left:2px}
+  .field input,.field select,.field textarea{width:100%;padding:10px 12px;border:1px solid #d8dfea;border-radius:8px;font-size:13px;font-family:inherit;color:#232a3b;background:#fff;outline:none;transition:border-color .15s,box-shadow .15s}
+  .field input:focus,.field select:focus,.field textarea:focus{border-color:#4a5aff;box-shadow:0 0 0 3px rgba(74,90,255,.12)}
+  .field textarea{min-height:92px;resize:vertical;line-height:1.7}
+  .field input::placeholder,.field textarea::placeholder{color:#b4bccb}
+  .radio-group,.checkbox-group{display:flex;gap:18px;padding-top:4px;flex-wrap:wrap}
+  .radio-group label,.checkbox-group label{display:flex;align-items:center;gap:6px;font-size:13px;color:#3a4254;font-weight:400;cursor:pointer}
+  .radio-group input,.checkbox-group input{width:15px;height:15px;accent-color:#4a5aff;margin:0}
+  .section-tag{display:inline-block;padding:2px 9px;background:#eef1ff;color:#4a5aff;border-radius:999px;font-size:11px;font-weight:600;margin-left:8px;vertical-align:2px}
+  .ai-tag{display:inline-block;padding:2px 9px;background:#fef4e6;color:#c7771d;border-radius:999px;font-size:11px;font-weight:600;margin-left:8px;vertical-align:2px}
+  .actions{margin-top:6px}
+  .actions button{background:#4a5aff;border:1px solid #3a4ae0;color:#fff;padding:11px 30px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+  .actions button:hover{background:#3d4cf0}
+  footer{text-align:center;font-size:12px;color:#a3abbb;padding-top:8px}
+  footer span{margin:0 10px}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="logo">星</div>
+  <div class="brand">星辰企业服务</div>
+  <div class="crumb">/ 客户资料登记</div>
+</div>
+<div class="wrap">
+  <div class="page-head">
+    <h1>客户资料登记</h1>
+    <p>请填写以下信息，带 * 为必填项，提交后由专属顾问跟进。</p>
+  </div>
+  <form id="mainForm">
+    <div class="card">
+      <h2>基本信息 <span class="section-tag">档案匹配</span></h2>
+      <p class="desc">AI 会自动匹配你档案中已有的信息</p>
+      <div class="row">
+        <div class="field"><label for="name">姓名<span class="req">*</span></label><input type="text" id="name" name="name" placeholder="请输入姓名" required></div>
+        <div class="field"><label for="email">邮箱<span class="req">*</span></label><input type="email" id="email" name="email" placeholder="请输入邮箱" required></div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="phone">手机号</label><input type="tel" id="phone" name="phone" placeholder="请输入手机号"></div>
+        <div class="field"><label for="company">公司</label><input type="text" id="company" name="company" placeholder="请输入公司名称"></div>
+      </div>
+      <div class="field"><label for="position">职位</label><input type="text" id="position" name="position" placeholder="请输入职位"></div>
+    </div>
+    <div class="card">
+      <h2>更多资料 <span class="section-tag">单选 / 多选</span></h2>
+      <p class="desc">学历与技能标签支持自动勾选</p>
+      <div class="field">
+        <label>学历</label>
+        <div class="radio-group">
+          <label><input type="radio" name="education" value="本科"> 本科</label>
+          <label><input type="radio" name="education" value="硕士"> 硕士</label>
+          <label><input type="radio" name="education" value="博士"> 博士</label>
+        </div>
+      </div>
+      <div class="field">
+        <label>技能标签</label>
+        <div class="checkbox-group">
+          <label><input type="checkbox" name="skill" value="Figma"> Figma</label>
+          <label><input type="checkbox" name="skill" value="交互设计"> 交互设计</label>
+          <label><input type="checkbox" name="skill" value="用户研究"> 用户研究</label>
+          <label><input type="checkbox" name="skill" value="动效设计"> 动效设计</label>
+        </div>
+      </div>
+      <div class="field"><label for="hobby">爱好</label><input type="text" id="hobby" name="hobby" placeholder="请填写你的爱好"></div>
+    </div>
+    <div class="card">
+      <h2>内容生成 <span class="ai-tag">AI 智能生成</span></h2>
+      <p class="desc">没有预设答案的字段，AI 会根据标签生成合理内容</p>
+      <div class="field"><label for="worknote">今日工作笔记</label><textarea id="worknote" name="worknote" placeholder="AI 会根据标签生成一段工作笔记..."></textarea></div>
+      <div class="field"><label for="project">项目经历</label><textarea id="project" name="project" placeholder="AI 会生成一段技术项目经历..."></textarea></div>
+    </div>
+    <div class="actions"><button type="submit">提交资料</button></div>
+  </form>
+  <footer><span>© 2026 星辰科技</span><span>演示页面 · 数据均为虚构</span></footer>
+</div>
+</body>
+</html>

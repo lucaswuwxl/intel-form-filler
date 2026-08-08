@@ -1,17 +1,14 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><style>
 *{margin:0;padding:0;box-sizing:border-box}
-body{width:440px;height:280px;font-family:"Segoe UI",system-ui,"Microsoft YaHei",sans-serif;overflow:hidden;background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 60%,#3b82f6 100%);color:#fff}
-.content{position:absolute;inset:0;padding:26px 26px}
-.brand{display:flex;align-items:center;gap:9px;font-size:17px;font-weight:700}
-.logo{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#34a853,#fbbc05,#ea4335,#4285f4);display:flex;align-items:center;justify-content:center;font-size:15px}
-.slogan{font-size:13px;opacity:.92;margin-top:6px}
-.mock{position:absolute;right:22px;top:56px;width:180px;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.28);border-radius:10px;padding:12px;backdrop-filter:blur(2px)}
-.mock .line{height:10px;background:rgba(255,255,255,.4);border-radius:5px;margin-bottom:8px}
-.mock .line.short{width:65%}
-.btn{margin-top:14px;display:inline-flex;align-items:center;gap:6px;background:#fff;color:#1d4ed8;font-size:12px;font-weight:700;border-radius:999px;padding:8px 14px}
-</style></head><body><div class="content">
-<div class="brand"><span class="logo">✦</span>AI Form Filler</div>
-<div class="slogan">一键识别网页表单，AI 智能填充</div>
-<div class="btn">✨ AI 填充</div>
-<div class="mock"><div class="line"></div><div class="line short"></div><div class="line"></div><div class="line short"></div></div>
-</div></body></html>
+body{width:440px;height:280px;overflow:hidden;font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;background:#0f1020;color:#fff}
+.top{height:86px;display:flex;align-items:center;gap:10px;padding:0 22px;background:linear-gradient(135deg,#13142a,#1c1d3a);}
+.logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#34a853,#fbbc05 45%,#ea4335 70%,#4285f4);display:flex;align-items:center;justify-content:center;font-size:15px}
+.brand-name{font-size:17px;font-weight:800}
+.tag{font-size:11px;color:#aab2d8;margin-top:3px}
+.shot-wrap{position:relative;height:194px}
+.shot-wrap img.shot{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
+.shot-wrap .veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(15,16,32,.45),rgba(15,16,32,0) 30%)}
+</style></head><body>
+<div class="top"><div class="logo">✦</div><div><div class="brand-name">AI Form Filler</div><div class="tag">一键识别 · AI 智能填充</div></div></div>
+<div class="shot-wrap"><img class="shot" src="/assets/screenshots/screenshot-2-preview.png" alt=""><div class="veil"></div></div>
+</body></html>
