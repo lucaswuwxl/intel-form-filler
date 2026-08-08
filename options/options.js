@@ -276,7 +276,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('buyLink').addEventListener('click', (e) => {
     e.preventDefault();
-    chrome.tabs.create({ url: 'https://ai-form-filler-license.lucaswxl.workers.dev/buy' });
+    chrome.tabs.create({ url: 'https://www.goofish.com/item?spm=a21ybx.personal.feeds.1.c9f56ac2YCtFW9&id=1074520728837&categoryId=50025461' });
   });
 
   function updateProUI(active) {

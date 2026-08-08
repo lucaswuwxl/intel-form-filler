@@ -10,6 +10,8 @@ preview_id = "519d1d43002642c5aa5f0693b153f2b9"
 [vars]
 GUMROAD_PRODUCT_ID = "qdkbsp"
 GUMROAD_URL = "https://gumroad.com/l/qdkbsp"
+# 购买页优先跳转闲鱼商品；未配置时才走支付宝扫码页或 Gumroad
+PURCHASE_URL = "https://www.goofish.com/item?spm=a21ybx.personal.feeds.1.c9f56ac2YCtFW9&id=1074520728837&categoryId=50025461"
 # 支付宝支付：sandbox=沙箱环境，prod=生产环境
 ALIPAY_ENV = "sandbox"
 ALIPAY_AMOUNT = "0.01"

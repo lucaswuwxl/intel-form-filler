@@ -48,7 +48,7 @@
 
 ## 支付宝自动发码（可选）
 
-插件“购买 Pro”默认跳转 Gumroad；配置支付宝后，`/buy` 会切换为支付宝扫码支付页，支付成功自动发放激活码，后台可查看订单。
+插件“购买 Pro”默认跳转闲鱼商品页（未开通商户资质阶段）；配置 `PURCHASE_URL` 可改为任意购买地址。后续开通支付宝商户后，`/buy` 可切换为支付宝扫码支付页，支付成功自动发放激活码，后台可查看订单。
 
 支付宝支付采用 `alipay.trade.precreate`（当面付扫码）：购买页展示收款二维码，用户用支付宝扫码付款，Worker 收到异步通知并主动查询订单后自动发码。不需要开通“电脑网站支付”产品。
 
@@ -88,13 +88,14 @@
 
 ## 购买与激活 Pro
 
-1. 打开插件设置页，点击「购买 Pro」，或直接访问 `https://ai-form-filler-license.lucaswxl.workers.dev/buy`，会自动跳转到 Gumroad 商品页 `https://gumroad.com/l/qdkbsp`。
-2. 用买家邮箱完成支付；Gumroad 会把许可证密钥发送到买家邮箱（也可以在 Gumroad 订单/回执页面查看）。
-3. 把收到的密钥粘贴到设置页「Pro 许可证」输入框（支持 `AFF-XXXX-XXXX-XXXX` 自定义密钥，也支持 Gumroad 生成的密钥），点击「激活」。
-4. 激活成功后按钮变为「已激活」，自定义字段、AI 推荐、学习模式等 Pro 功能解锁。
-5. 一个密钥只能激活一次；重复激活会提示「该激活码已被使用」。
+1. 打开插件设置页，点击「购买 Pro」，或直接访问 `https://ai-form-filler-license.lucaswxl.workers.dev/buy`，会自动跳转到闲鱼商品页。
+2. 在闲鱼拍下并完成支付（支付宝支付）。
+3. 卖家在闲鱼聊天/订单中发送激活码 `AFF-XXXX-XXXX-XXXX`。
+4. 把收到的激活码粘贴到设置页「Pro 许可证」输入框，点击「激活」。
+5. 激活成功后按钮变为「已激活」，自定义字段、AI 推荐、学习模式等 Pro 功能解锁。
+6. 一个激活码只能激活一次；重复激活会提示「该激活码已被使用」或绑定设备不一致。
 
-> 卖家侧：可在 `https://ai-form-filler-license.lucaswxl.workers.dev/admin` 一键生成、查看、导入、重置、删除激活码。激活码使用密码学随机生成（`AFF-XXXX-XXXX-XXXX`），不可预测；新密钥既可以在激活时由 Worker 自动向 Gumroad 校验并入库，也可以通过后台手动导入。
+> 卖家侧：可在 `https://ai-form-filler-license.lucaswxl.workers.dev/admin` 一键生成、查看、导入、重置、删除激活码。激活码使用密码学随机生成（`AFF-XXXX-XXXX-XXXX`），不可预测；新密钥既可以在激活时由 Worker 自动向 Gumroad 校验并入库，也可以通过后台手动导入。发生退款争议时，卖家可在后台对该激活码执行「重置/删除」，即可撤销对方已激活的 Pro 权限。
 
 ## 部署 License Worker
 

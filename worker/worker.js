@@ -949,6 +949,9 @@ export default {
     }
     const alipayConfigured = !!(env.ALIPAY_APP_ID && env.ALIPAY_PRIVATE_KEY && env.ALIPAY_PUBLIC_KEY);
     if (url.pathname === "/buy" || url.pathname === "/" || url.pathname === "/pay") {
+      if (env.PURCHASE_URL) {
+        return Response.redirect(env.PURCHASE_URL, 302);
+      }
       if (alipayConfigured) {
         return new Response(payPageHtml(env, url.origin), { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS } });
       }
