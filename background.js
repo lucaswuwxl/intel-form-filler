@@ -134,21 +134,26 @@ async function handleCallAI(msg) {
     }
     const deviceId = await getDeviceId();
     const profileInfo = await getBrowserProfileInfo();
-    const resp = await fetch(LICENSE_WORKER + '/api/ai/recommend', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        license_key: st.licenseKey || '',
-        device_id: deviceId,
-        profile_email: profileInfo.profile_email,
-        profile_id: profileInfo.profile_id,
-        apiEndpoint: msg.apiEndpoint,
-        apiKey: msg.apiKey,
-        apiModel: msg.apiModel,
-        fields: msg.fields,
-        profile: msg.profile,
-      }),
-    });
+    let resp;
+    try {
+      resp = await fetch(LICENSE_WORKER + '/api/ai/recommend', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          license_key: st.licenseKey || '',
+          device_id: deviceId,
+          profile_email: profileInfo.profile_email,
+          profile_id: profileInfo.profile_id,
+          apiEndpoint: msg.apiEndpoint,
+          apiKey: msg.apiKey,
+          apiModel: msg.apiModel,
+          fields: msg.fields,
+          profile: msg.profile,
+        }),
+      });
+    } catch (e) {
+      throw new Error('无法连接许可证服务（' + LICENSE_WORKER + '）: ' + e.message);
+    }
     const data = await resp.json();
     if (!data || data.ok !== true) {
       if (data && typeof data.usage === 'number') {
@@ -196,23 +201,28 @@ async function handleCallAI(msg) {
   console.log('[AIFF] Fields sent to AI (' + msg.fields.length + '):', fieldDescriptions.slice(0, 800));
   const userMessage = 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
 
-  const response = await fetch(msg.apiEndpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + msg.apiKey,
-    },
-    body: JSON.stringify({
-      model: msg.apiModel || 'gpt-4o-mini',
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userMessage },
-      ],
-      temperature: 0.1,
-      max_tokens: 4000,
-      thinking: { type: 'disabled' },
-    }),
-  });
+  let response;
+  try {
+    response = await fetch(msg.apiEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + msg.apiKey,
+      },
+      body: JSON.stringify({
+        model: msg.apiModel || 'gpt-4o-mini',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userMessage },
+        ],
+        temperature: 0.1,
+        max_tokens: 4000,
+        thinking: { type: 'disabled' },
+      }),
+    });
+  } catch (e) {
+    throw new Error('无法连接 AI 服务（' + msg.apiEndpoint + '）: ' + e.message);
+  }
 
   if (!response.ok) {
     const body = await response.text();
