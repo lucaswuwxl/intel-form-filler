@@ -58,12 +58,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message.type === 'getStatus') {
     chrome.storage.sync.get(
-      ['enabled', 'previewMode', 'totalCount', 'licenseActive', 'aiDailyUsage', 'profile'],
+      ['enabled', 'previewMode', 'totalCount', 'licenseActive', 'aiTotalUsage', 'profile'],
       (data) => {
         
-        const d = new Date();
-        const today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-        const usage = data.aiDailyUsage && data.aiDailyUsage.date === today ? (data.aiDailyUsage.count || 0) : 0;
+        const usage = data.aiTotalUsage || 0;
         const DEFAULT_KEYS = ['name', 'email', 'phone', 'company', 'position', 'address', 'website', 'wechat'];
         const customCount = Object.keys(data.profile || {}).filter(function(k) { return DEFAULT_KEYS.indexOf(k) === -1; }).length;
         sendResponse({
@@ -71,9 +69,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           dailyCount: data.totalCount || 0,
           previewMode: data.previewMode !== false,
           licenseActive: data.licenseActive === true,
-          aiDailyUsage: usage,
-          aiDailyLimit: 5,
-          aiDailyRemaining: Math.max(0, 5 - usage),
+          aiTotalUsage: usage,
+          aiTotalLimit: 10,
+          aiTotalRemaining: Math.max(0, 10 - usage),
           customFieldCount: customCount,
           customFieldLimit: 5,
           customFieldRemaining: Math.max(0, 5 - customCount),
@@ -87,13 +85,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 async function handleCallAI(msg) {
   if (msg.aiRecommend === true) {
-    const st = await chrome.storage.sync.get(['licenseActive', 'aiDailyUsage']);
+    const st = await chrome.storage.sync.get(['licenseActive', 'aiTotalUsage']);
     if (st.licenseActive !== true) {
-      const d = new Date();
-      const today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-      const usage = st.aiDailyUsage && st.aiDailyUsage.date === today ? (st.aiDailyUsage.count || 0) : 0;
-      if (usage >= 5) {
-        throw new Error('今日 AI 推荐次数已用完（5 次/天），升级 Pro 解锁无限使用');
+      const usage = st.aiTotalUsage || 0;
+      if (usage >= 10) {
+        throw new Error('AI 推荐次数已用完（共 10 次），解锁 Pro 使用无限推荐');
       }
     }
   }

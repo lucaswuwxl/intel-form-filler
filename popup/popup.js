@@ -41,7 +41,7 @@ document.addEventListener('DOMContentLoaded', () => {
       u.textContent = (data.dailyCount || 0) + ' 次';
       ps.textContent = data.previewMode ? '开启' : '关闭';
       var aiQ = document.getElementById('aiQuotaText');
-      if (aiQ) aiQ.textContent = data.licenseActive ? '不限' : ((data.aiDailyUsage || 0) + ' / 5');
+      if (aiQ) aiQ.textContent = data.licenseActive ? '不限' : ((data.aiTotalUsage || 0) + ' / 10');
       var cq = document.getElementById('customQuotaText');
       if (cq) cq.textContent = data.licenseActive ? '不限' : (Math.min(data.customFieldCount || 0, 5) + ' / 5');
     });

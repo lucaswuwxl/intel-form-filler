@@ -10,18 +10,18 @@
   let dailyCount = 0;
   let previewMode = true;
   let licenseActive = false;
-  let aiDailyUsage = { date: '', count: 0 };
-  const FREE_AI_DAILY_LIMIT = 5;
+  let aiTotalUsage = 0;
+  const FREE_AI_TOTAL_LIMIT = 10;
 
   function loadSettings() {
     chrome.storage.sync.get(
-      ['enabled', 'totalCount', 'previewMode', 'licenseActive', 'aiDailyUsage'],
+      ['enabled', 'totalCount', 'previewMode', 'licenseActive', 'aiTotalUsage'],
       (data) => {
         isEnabled = data.enabled !== false;
         previewMode = data.previewMode !== false;
         dailyCount = data.totalCount || 0;
         licenseActive = data.licenseActive === true;
-        aiDailyUsage = data.aiDailyUsage && typeof data.aiDailyUsage === 'object' ? data.aiDailyUsage : { date: '', count: 0 };
+        aiTotalUsage = data.aiTotalUsage || 0;
       }
     );
   }
@@ -33,25 +33,16 @@
     
     if (changes.previewMode) previewMode = changes.previewMode.newValue !== false;
     if (changes.licenseActive) licenseActive = changes.licenseActive.newValue === true;
-    if (changes.aiDailyUsage) aiDailyUsage = changes.aiDailyUsage.newValue || { date: '', count: 0 };
+    if (changes.aiTotalUsage) aiTotalUsage = changes.aiTotalUsage.newValue || 0;
   });
 
-  function getTodayStr() {
-    const d = new Date();
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  function getAiTotalCount() {
+    return aiTotalUsage || 0;
   }
 
-  function getAiDailyCount() {
-    if (!aiDailyUsage || aiDailyUsage.date !== getTodayStr()) return 0;
-    return aiDailyUsage.count || 0;
-  }
-
-  function consumeAiDailyUsage() {
-    const today = getTodayStr();
-    const usage = aiDailyUsage && aiDailyUsage.date === today ? aiDailyUsage : { date: today, count: 0 };
-    usage.count = (usage.count || 0) + 1;
-    aiDailyUsage = usage;
-    chrome.storage.sync.set({ aiDailyUsage: usage });
+  function consumeAiTotalUsage() {
+    aiTotalUsage = (aiTotalUsage || 0) + 1;
+    chrome.storage.sync.set({ aiTotalUsage: aiTotalUsage });
   }
 
   function resultHasAiRecommendation(result, profile) {
@@ -317,9 +308,9 @@ function findLabel(el, form) {
       }
       const profile = storage.profile || {};
       const aiRecommendOn = storage.aiRecommend === true;
-      const recommendMode = aiRecommendOn && (storage.licenseActive === true || getAiDailyCount() < FREE_AI_DAILY_LIMIT);
+      const recommendMode = aiRecommendOn && (storage.licenseActive === true || getAiTotalCount() < FREE_AI_TOTAL_LIMIT);
       if (aiRecommendOn && !recommendMode) {
-        showToast('今日 AI 推荐次数已用完，已切换为档案匹配填充', false);
+        showToast('AI 推荐次数已用完（共 ' + FREE_AI_TOTAL_LIMIT + ' 次），已切换为档案匹配填充，解锁 Pro 后可无限推荐', false);
       }
       console.log('[AIFF] Profile sent to AI:', JSON.stringify(profile));
       const result = await callAI(storage, fields, profile, recommendMode);
@@ -328,7 +319,7 @@ function findLabel(el, form) {
         return;
       }
       if (recommendMode) {
-        if (resultHasAiRecommendation(result, profile)) consumeAiDailyUsage();
+        if (resultHasAiRecommendation(result, profile)) consumeAiTotalUsage();
       } else if (aiRecommendOn && storage.licenseActive !== true) {
         const profileVals = Object.keys(profile).map(function(k) { return profile[k]; }).filter(function(v) { return v && String(v).length > 0; });
         Object.keys(result).forEach(function(k) {
@@ -606,7 +597,7 @@ function findLabel(el, form) {
 
   function autoLearnFromAI(result, profile, fields) {
     if (!learningMode || !profile) return;
-    if (!licenseActive && getAiDailyCount() >= FREE_AI_DAILY_LIMIT) return;
+    if (!licenseActive && getAiTotalCount() >= FREE_AI_TOTAL_LIMIT) return;
     var learned = 0;
     var profileVals = Object.values(profile).filter(function(v) { return v && v.length > 0; });
     Object.keys(result).forEach(function(k) {
