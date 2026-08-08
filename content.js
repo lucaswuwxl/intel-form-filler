@@ -542,9 +542,17 @@ function findLabel(el, form) {
 
   
   
-  var learningMode = true;
-  chrome.storage.sync.get(['learningMode'], function(d) { learningMode = d.learningMode !== false; });
-  chrome.storage.onChanged.addListener(function(changes) { if (changes.learningMode) learningMode = changes.learningMode.newValue !== false; });
+  var learningMode = false;
+  var learningSetting = true;
+  chrome.storage.sync.get(['learningMode', 'licenseActive'], function(d) {
+    learningSetting = d.learningMode !== false;
+    learningMode = learningSetting && d.licenseActive === true;
+  });
+  chrome.storage.onChanged.addListener(function(changes) {
+    if (changes.learningMode) learningSetting = changes.learningMode.newValue !== false;
+    if (changes.licenseActive) licenseActive = changes.licenseActive.newValue === true;
+    learningMode = learningSetting && licenseActive === true;
+  });
 
   
   function attachLearningListener(form) {
@@ -588,6 +596,7 @@ function findLabel(el, form) {
 
   function autoLearnFromAI(result, profile, fields) {
     if (!learningMode || !profile) return;
+    if (!licenseActive && getAiDailyCount() >= FREE_AI_DAILY_LIMIT) return;
     var learned = 0;
     var profileVals = Object.values(profile).filter(function(v) { return v && v.length > 0; });
     Object.keys(result).forEach(function(k) {
