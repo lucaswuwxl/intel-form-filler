@@ -941,6 +941,42 @@ $("genBtn").addEventListener("click", async () => {
 </body>
 </html>`;
 
+const PRIVACY_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>隐私政策 - AI Form Filler</title>
+<style>
+body{margin:0;background:#10131a;color:#e8ecf3;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;line-height:1.7}
+.wrap{max-width:820px;margin:0 auto;padding:32px 20px 60px}
+h1{font-size:24px;margin:0 0 8px}
+h2{font-size:17px;margin:28px 0 8px;color:#9fb0ff}
+p,li{font-size:14px;color:#c4ccda}
+.meta{color:#8b95a7;font-size:13px;margin-bottom:24px}
+a{color:#7aa2ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>AI Form Filler 隐私政策</h1>
+<div class="meta">最后更新：2026-08-08</div>
+<h2>本地数据</h2>
+<p>个人信息档案、API Key、设置与用量计数仅保存在你的浏览器（chrome.storage.sync / chrome.storage.local），我们无法读取。</p>
+<h2>基础填充</h2>
+<p>点击“AI 填充”时，表单字段描述和个人档案作为请求的一部分，直接发送到你配置的 AI 服务商，不经过我们的服务器。</p>
+<h2>AI 推荐</h2>
+<p>开启 AI 推荐时，为执行免费次数与 Pro 授权校验，请求会经 License Worker（ai-form-filler-license.lucaswxl.workers.dev）转发到你配置的 AI 服务商。Worker 仅在内存中转发表单字段与档案，持久化内容仅为设备 AI 推荐用量计数。</p>
+<h2>Pro 激活</h2>
+<p>激活 Pro 时记录并存储：激活码、激活时间、设备标识、IP、国家/地区、浏览器 UA、平台、语言、时区，以及（如 Chrome 已登录）Chrome 账号邮箱与账号 ID，用于防滥用与售后。</p>
+<h2>第三方</h2>
+<p>AI 服务商由你自行选择；Cloudflare 提供 Worker 与 KV 存储；购买渠道（闲鱼等）按平台规则处理订单信息。</p>
+<h2>联系</h2>
+<p>如需删除与激活码关联的记录，请提供激活码并联系 lucaswxl@outlook.com。</p>
+</div>
+</body>
+</html>`;
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -956,6 +992,9 @@ export default {
         return new Response(payPageHtml(env, url.origin), { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS } });
       }
       return Response.redirect(env.GUMROAD_URL || "https://gumroad.com/l/qdkbsp", 302);
+    }
+    if (url.pathname === "/privacy") {
+      return new Response(PRIVACY_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS } });
     }
     if (url.pathname === "/pay/return") {
       return new Response(PAY_RETURN_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS } });

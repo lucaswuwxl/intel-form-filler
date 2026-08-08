@@ -7,3 +7,4 @@ temp_*.py
 bug_fix*.py
 node_modules/
 .dev.vars
+release/

@@ -232,7 +232,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const timer = setTimeout(() => ctrl.abort(), 5000);
       const profile = await getProfileInfo();
       const meta = getClientMeta();
-      const resp = await fetch('https://ai-form-filler-license.lucaswxl.workers.dev/api/verify-license', {
+      // CloudBase 部署后替换为默认域名，如 https://aff-xxxx.service.tcloudbase.com
+      const resp = await fetch('https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/verify-license', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.assign({ license_key: cleaned, device_id: getDeviceId() }, profile, meta)),

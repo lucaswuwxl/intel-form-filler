@@ -1,19 +1,15 @@
 // ===== AI Form Filler Background Service Worker =====
-const LICENSE_WORKER = 'https://ai-form-filler-license.lucaswxl.workers.dev';
+// CloudBase 部署后替换为默认域名，如 https://aff-xxxx.service.tcloudbase.com
+const LICENSE_WORKER = 'https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com';
 // Context menu
-chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['all'] });
+chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['all'] }, function() { if (chrome.runtime.lastError) {} });
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
     chrome.contextMenus.create({
-      id: 'aiFill',
-      title: '✨ AI 填充',
-      contexts: ['editable'],
-    });
-    chrome.contextMenus.create({
       id: 'openSettings',
-      title: 'AI Form Filler 璁剧疆',
+      title: 'AI Form Filler 设置',
       contexts: ['action'],
-    });
+    }, function() { if (chrome.runtime.lastError) {} });
     chrome.storage.sync.set({
       enabled: true,
       previewMode: true,
@@ -38,6 +34,9 @@ chrome.runtime.onInstalled.addListener((details) => {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === 'openSettings') {
     chrome.runtime.openOptionsPage();
+  }
+  if (info.menuItemId === 'aiFill' && tab && tab.id != null) {
+    chrome.tabs.sendMessage(tab.id, { type: 'triggerFill' }, function() { if (chrome.runtime.lastError) {} });
   }
 });
 
@@ -187,7 +186,7 @@ async function handleCallAI(msg) {
   });
   const profileStr = profileEntries.length > 0
     ? profileEntries.map(e => '- ' + e[0] + ': ' + e[1]).join('\n')
-    : '(鏈缃釜浜轰俊鎭?';
+    : '(未设置个人信息)';
 
   const systemPrompt = (msg.aiRecommend
     ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers.'

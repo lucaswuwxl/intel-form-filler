@@ -1,0 +1,14 @@
+{
+  "name": "ai-form-filler-license-cloudbase",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI Form Filler license & AI quota server for Tencent CloudBase",
+  "main": "index.js",
+  "scripts": {
+    "check": "node --check index.js"
+  },
+  "dependencies": {
+    "@cloudbase/node-sdk": "^2.0.0",
+    "qrcode-generator": "^2.0.4"
+  }
+}

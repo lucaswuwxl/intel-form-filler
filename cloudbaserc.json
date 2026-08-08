@@ -1,0 +1,14 @@
+{
+  "envId": "ai-app-form-pro-d4fboiry25093ce2",
+  "functionRoot": "cloudbase",
+  "functions": [
+    {
+      "name": "ai-form-filler",
+      "handler": "index.main",
+      "runtime": "Nodejs18.15",
+      "timeout": 60,
+      "memorySize": 512,
+      "installDependency": true
+    }
+  ]
+}

@@ -2,78 +2,64 @@
 
 ## 截图准备
 
-在浏览器中打开 `demo/demo.html`，截以下 5 张图（1280×800 或 640×400）：
+在浏览器中打开 demo/demo.html，截取 5 张图（1280x800 或 640x400）：
 
-| # | 截图内容 | 操作 |
-|---|---------|------|
-| 1 | demo 页面全景 | 打开 demo.html，按 F11 全屏，截整页 |
-| 2 | 鼠标悬停表单触发按钮 | 鼠标移到"个人信息"表单上，截右侧浮出的 ✨ AI 填充 按钮 |
-| 3 | 预览模式弹窗 | 点击 AI 填充按钮，截预览弹窗（确认/取消） |
-| 4 | 设置页面 | 打开插件设置页（options/options.html），截 API 配置 + 自定义字段区域 |
-| 5 | Popup 面板 | 点击浏览器工具栏插件图标，截 popup 面板 |
+1. demo 页面全景
+2. 鼠标悬停表单触发“AI 填充”按钮
+3. 预览弹窗（确认/取消）
+4. 设置页（API 配置 + 档案/自定义字段）
+5. Popup 面板
 
-保存为 PNG，命名为：
-- screenshot-1.png
-- screenshot-2.png
-- screenshot-3.png
-- screenshot-4.png
-- screenshot-5.png
+保存为 PNG：screenshot-1.png ~ screenshot-5.png
 
-## 开发者控制台信息
+## 开发者控制台
 
-**网址**：https://chrome.google.com/webstore/devconsole
-
-**上传时填写**：
+网址：https://chrome.google.com/webstore/devconsole
 
 ### 商店详情
 
-**名称**：AI Form Filler - 智能填表助手
-
-**简短说明**（132 字以内）：
-一键识别网页表单，AI 自动填充。支持自定义个人信息，兼容 OpenAI/百炼/DeepSeek。隐私优先——不收集任何数据，用你自己的 API Key。
-
-**详细说明**：使用 `store-description.md` 的内容
-
-**类别**：效率工具
-
-**语言**：中文（简体）
+- 名称：AI Form Filler - 智能填表助手
+- 简述（132 字内）：一键识别网页表单，AI 自动填充。支持自定义个人信息，兼容 OpenAI/百炼/DeepSeek。隐私优先，基础填充直连你配置的 API。
+- 详细说明：使用 store-description.md 的内容
+- 类别：效率工具
+- 语言：中文（简体）
+- 版本：1.2.4
+- 隐私政策 URL：https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
+- 数据使用：如实填写——本扩展会处理用户数据（详见隐私政策），不要选择“不收集任何数据”
 
 ### 图片素材
 
 | 类型 | 尺寸 | 说明 |
 |------|------|------|
-| 小图块 | 440×280 | 插件卡片图 |
-| 大图块 | 920×680 | 详情页头图 |
-| 截图 | 1280×800 | 上述 5 张 |
-| 推广图-小 | 440×280 | 可选 |
-| 推广图-大 | 1400×560 | 可选 |
+| 小图 | 440x280 | 插件卡片图 |
+| 大图 | 920x680 | 详情页头图 |
+| 截图 | 1280x800 | 上述 5 张 |
+| 推广图（可选） | 440x280 / 1400x560 | 可选 |
 
-### 隐私
-
-- **隐私政策**：使用 `privacy-policy.md`
-- **数据使用**：选择"否，我不会收集或使用用户数据"
-
-### 权限说明
+### 权限说明（审核时会用到）
 
 | 权限 | 原因 |
 |------|------|
 | storage | 本地存储用户设置和个人信息 |
 | activeTab | 读取当前页面表单结构 |
-| host_permissions | 在网页注入 AI 填表按钮 |
+| identity | Pro 激活时获取 Chrome 账号信息用于防滥用 |
+| host_permissions | 在所有网页注入 AI 填充按钮 |
 
 ## 定价建议
 
-- **免费模式**：每日 5 次免费使用
-- **付费模式**（后期）：$3/月或 $19 终身，提供无限次数或额外功能
-- 收款渠道：Gumroad / Stripe / 爱发电
+- 免费版：5 个自定义字段 + AI 推荐共 10 次（终身）
+- Pro：闲鱼购买激活码解锁无限自定义字段、无限 AI 推荐、学习模式
+- 收款渠道：闲鱼（当前）/ 面包多自动发码（备选）
 
-## 发布 checklist
+## 发布 Checklist
 
-- [ ] manifest.json 版本号设为 1.1.0
-- [ ] icons 三张图片（已有 16/48/128）
-- [ ] options/options.html 正常工作
-- [ ] 截图准备完成
-- [ ] 隐私政策链接准备好
-- [ ] 上传 .zip 包到 Chrome Web Store
+- [ ] manifest.json 版本号与商店填写一致（1.2.4）
+- [ ] icons 三张图片（16/48/128 已有）
+- [ ] options/options.html 正常
+- [ ] 截图 5 张 + 小图 + 大图准备完成
+- [ ] 隐私政策链接可访问
+- [ ] 运行 tools/package-extension.ps1 生成干净 zip
+- [ ] 确认 zip 内不含 worker/、node_modules/、.env、wrangler.toml
+- [ ] 上传 zip 到 Chrome Web Store
 - [ ] 填写商店详情
 - [ ] 提交审核

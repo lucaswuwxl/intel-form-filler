@@ -1,6 +1,6 @@
 # 面包多接入流程（AI Form Filler Pro 激活码）
 
-本文档说明如何用面包多（mianbaoduo.com）代收微信/支付宝支付，配合现有 Cloudflare Worker 激活码体系，完成“支付 -> 自动发码 -> 插件内激活”的完整闭环。
+本文档说明如何用面包多（mianbaoduo.com）代收微信/支付宝支付，配合现有 CloudBase 激活码体系，完成“支付 -> 自动发码 -> 插件内激活”的完整闭环。
 
 ## 1. 总体思路
 
@@ -9,14 +9,14 @@
 - 买家在面包多购买商品，使用微信或支付宝支付；
 - 面包多支付成功后自动把激活码（卡密）展示给买家；
 - 买家把激活码粘贴到插件设置页激活；
-- 激活校验由现有 Worker 完成，面包多不参与激活逻辑。
+- 激活校验由现有 CloudBase 后端完成，面包多不参与激活逻辑。
 
 ## 2. 准备
 
 1. 注册面包多账号（手机号即可）。
 2. 完成个人实名认证。
 3. 绑定提现方式：支付宝 / 微信 / 银行卡。
-4. 确认 Worker 管理地址可用：`https://ai-form-filler-license.lucaswxl.workers.dev/admin`。
+4. 确认后端管理地址可用：`https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/admin`。
 
 ## 3. 生成激活码库存
 
@@ -24,7 +24,7 @@
 
 ### 方式一：管理后台生成
 
-打开 Worker 管理页面，输入 `ADMIN_TOKEN`，使用“生成激活码”功能，按需要批量生成，然后复制生成的激活码清单。
+打开后端管理页面，输入 `ADMIN_TOKEN`，使用“生成激活码”功能，按需要批量生成，然后复制生成的激活码清单。
 
 ### 方式二：API 批量生成
 
@@ -32,7 +32,7 @@
 $token = "你的_ADMIN_TOKEN"
 $body = @{ email = ""; count = 10 } | ConvertTo-Json -Compress
 $resp = Invoke-RestMethod -Method Post `
-  -Uri "https://ai-form-filler-license.lucaswxl.workers.dev/api/admin/generate" `
+  -Uri "https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/admin/generate" `
   -Headers @{ Authorization = "Bearer $token" } `
   -ContentType "application/json" -Body $body
 $resp.keys | Set-Content -Encoding UTF8 "activation-codes.txt"
@@ -40,7 +40,7 @@ $resp.keys | Set-Content -Encoding UTF8 "activation-codes.txt"
 
 生成后把 `activation-codes.txt` 整理成“每行一个激活码”的卡密文件，用于面包多导入。
 
-> 安全提醒：当前 `ADMIN_TOKEN` 写在 `worker/wrangler.toml` 并已提交到公开仓库，等于管理后台处于裸奔状态。正式售卖前务必改成一个随机长字符串，再重新部署 Worker。
+> 安全提醒：`ADMIN_TOKEN` 只配置在 CloudBase 云函数环境变量中，不要写入公开仓库；仓库中的 `cloudbase/.env.example` 仅是占位示例。请勿把真实 `ADMIN_TOKEN` 或激活码卡密文件提交到仓库或公开发布。
 
 ## 4. 创建商品
 
@@ -59,9 +59,9 @@ $resp.keys | Set-Content -Encoding UTF8 "activation-codes.txt"
 1. 用另一个账号实际购买一次（自己买自己的商品）。
 2. 确认支付成功后页面能展示激活码。
 3. 到插件设置页粘贴激活码并激活。
-4. 确认 Worker 返回“Pro 已激活”，AI 推荐不再受 10 次限制。
+4. 确认后端返回“Pro 已激活”，AI 推荐不再受 10 次限制。
 5. 再用同一个激活码在别的设备激活，应被拒绝或提示已绑定，防止一码多用。
-6. 在 Worker 管理后台确认该激活码状态变为“已激活”，并记录到绑定设备。
+6. 在后端管理后台确认该激活码状态变为“已激活”，并记录到绑定设备。
 
 ## 6. 推广入口
 
@@ -76,8 +76,8 @@ $resp.keys | Set-Content -Encoding UTF8 "activation-codes.txt"
 ## 7. 订单与对账
 
 - 面包多后台：订单号、金额、支付时间、卡密发放记录、买家信息。
-- Worker 管理后台：激活码状态、激活时间、绑定设备、激活时记录的邮箱和设备信息。
-- 对账口径：面包多“已售出卡密”数量应等于 Worker“已激活”数量；不一致时用订单号和激活码定位。
+- 后端管理后台：激活码状态、激活时间、绑定设备、激活时记录的邮箱和设备信息。
+- 对账口径：面包多“已售出卡密”数量应等于后端“已激活”数量；不一致时用订单号和激活码定位。
 
 ## 8. 提现与税务
 
@@ -88,5 +88,5 @@ $resp.keys | Set-Content -Encoding UTF8 "activation-codes.txt"
 
 - `ADMIN_TOKEN` 泄露 = 激活码可被任意生成，上线前必须改。
 - 卡密文件不要发到公开群、公开仓库或截图，泄露等于白嫖。
-- 商品价格与 Worker 内 Pro 权益描述保持一致，避免买家投诉。
-- 定期对账，保留面包多订单截图和 Worker 激活记录作为售后凭证。
+- 商品价格与 后端 Pro 权益描述保持一致，避免买家投诉。
+- 定期对账，保留面包多订单截图和后端激活记录作为售后凭证。
