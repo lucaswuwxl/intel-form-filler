@@ -175,10 +175,24 @@ function triggerGlow(form) {
   }
 
   function cleanQuestionText(s) {
-    return String(s || '').replace(/\s+/g, ' ').replace(/^[\s\d.、)）:：]+/, '').trim().slice(0, 300);
+    return String(s || '')
+      .replace(/\s+/g, ' ')
+      .replace(/^\d+\s*\*?\s*必填\s*/i, '')
+      .replace(/^[\s\d.、)）:：]+/, '')
+      .trim().slice(0, 300);
   }
 
   function findQuestionTitle(container, control) {
+    var titleEl = container.querySelector('.question-title, .survey-question__title, .question__title, [class*="question-title"]');
+    if (titleEl) {
+      var titleText = titleEl.textContent || '';
+      var seqEl = titleEl.querySelector('.question-seq, .seq, .survey-question__seq');
+      var reqEl = titleEl.querySelector('.question-required, .required, .survey-question__required');
+      if (seqEl) titleText = titleText.replace(seqEl.textContent || '', '');
+      if (reqEl) titleText = titleText.replace(reqEl.textContent || '', '');
+      var cleaned = cleanQuestionText(titleText);
+      if (cleaned) return cleaned;
+    }
     var children = Array.from(container.children || []);
     var parts = [];
     for (var i = 0; i < children.length; i++) {
@@ -216,10 +230,84 @@ function triggerGlow(form) {
     return null;
   }
 
+  function controlLabel(el) {
+    if (el.labels && el.labels[0]) return el.labels[0].textContent.trim();
+    var next = el.nextElementSibling;
+    if (next && next.tagName === 'LABEL') return next.textContent.trim();
+    var prev = el.previousElementSibling;
+    if (prev && prev.tagName === 'LABEL') return prev.textContent.trim();
+    return '';
+  }
+
+  function collectQuestionOptions(controls, type) {
+    if (type === 'select') {
+      var select = controls.find(function(c) { return c.tagName === 'SELECT'; });
+      if (!select) return '';
+      return Array.from(select.options).map(function(o) { return o.text; }).join(', ');
+    }
+    var typeName = type === 'radio' ? 'radio' : 'checkbox';
+    return controls.filter(function(c) { return c.type === typeName; })
+      .map(function(c) { return (controlLabel(c) || c.value) + ':' + c.value; })
+      .join(', ');
+  }
+
+  function findQuestionGroups(container) {
+    var qSel = '.question, .survey-item, .survey-question, .que, .quiz-question, .exam-question, .qz-question, [class*="question"], [class*="survey-item"], [class*="quiz-question"], [class*="exam-question"]';
+    var titleSel = '.question-title, .question__title, .question-head, .survey-question__title, legend, [class*="question-title"], [class*="question-head"]';
+    var candidates = Array.from(container.querySelectorAll(qSel)).filter(function(node) {
+      return node.querySelectorAll(FIELD_SELECTOR).length >= 1;
+    });
+    function hasTitle(node) {
+      return !!node.querySelector(titleSel);
+    }
+    var hasAnyTitle = candidates.some(hasTitle);
+    return candidates.filter(function(node) {
+      if (hasAnyTitle) {
+        // Drop option containers nested inside a titled question (e.g. .question-body).
+        if (!hasTitle(node)) {
+          var insideTitled = candidates.some(function(other) {
+            return other !== node && other.contains(node) && hasTitle(other);
+          });
+          if (insideTitled) return false;
+        }
+        // Drop wrappers like .question-list that merely contain titled questions.
+        var containsTitled = candidates.some(function(other) {
+          return other !== node && node.contains(other) && hasTitle(other);
+        });
+        return !containsTitled;
+      }
+      // No title marker found: keep the innermost candidate.
+      return !candidates.some(function(other) { return other !== node && node.contains(other); });
+    });
+  }
+
+  function getVisibleControls(container) {
+    return Array.from(container.querySelectorAll(FIELD_SELECTOR)).filter(function(el) {
+      const rect = el.getBoundingClientRect();
+      return el.isContentEditable || el.type === 'radio' || el.type === 'checkbox' || rect.width >= 20 || rect.height >= 20;
+    });
+  }
+
+  function findSurveyContainer(input) {
+    var el = input.parentElement;
+    while (el && el !== document.documentElement) {
+      var cls = ((el.className || '') + ' ' + (el.id || '')).toLowerCase();
+      var qNodes = el.querySelectorAll('.question, .survey-item, .survey-question, .que, .quiz-question, .exam-question, .qz-question, [class*="question"], [class*="survey-item"], [class*="quiz-question"], [class*="exam-question"]');
+      var meaningful = 0;
+      for (var i = 0; i < qNodes.length; i++) {
+        if (qNodes[i].querySelectorAll(FIELD_SELECTOR).length >= 1) meaningful++;
+      }
+      if (meaningful >= 2) return el;
+      if (/(survey-page|question-list|survey-container|survey-main|questionnaire)/.test(cls) && meaningful >= 1) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
   function looksLikeSurvey(form) {
     if (!form) return false;
     var cls = ((form.className || '') + ' ' + (form.id || '')).toLowerCase();
-    if (/survey|questionnaire|问卷|调查|quiz|exam|答题|考试|试卷/.test(cls)) return true;
+    if (/survey|questionnaire|问卷|调查|quiz|exam|答题|考试|试卷|question/.test(cls)) return true;
     var text = (form.textContent || '').slice(0, 20000).toLowerCase();
     var marker = /问卷|调查|满意度|答题|考试|试卷|questionnaire|survey|quiz|exam/i;
     var qSel = '.question, .survey-item, .survey-question, .que, .quiz-question, .exam-question, .qz-question, fieldset, [class*="question"], [class*="survey"], [class*="quiz"], [class*="exam"]';
@@ -234,29 +322,40 @@ function triggerGlow(form) {
   }
 
   function extractSurveyFields(form) {
-    var base = extractFields(form);
-    if (!base.length) return base;
-    var allControls = Array.from(form.querySelectorAll(FIELD_SELECTOR));
-    var qMap = new Map();
-    var qId = 0;
-    return base.map(function(f) {
-      var control = allControls[f.index];
-      var info = control ? findQuestionInfo(control, form) : null;
-      var question = (info && info.text) || f.label || f.placeholder || f.name || '';
-      var id;
-      if (info && info.container) {
-        if (!qMap.has(info.container)) qMap.set(info.container, qId++);
-        id = qMap.get(info.container);
-      } else {
-        id = 'f' + f.index;
-      }
-      return Object.assign({}, f, {
+    var allControls = getVisibleControls(form);
+    var groups = findQuestionGroups(form);
+    return groups.map(function(group, gi) {
+      var controls = allControls.filter(function(c) { return group.contains(c); });
+      if (!controls.length) return null;
+      var first = controls[0];
+      var type = controls.some(function(c) { return c.type === 'radio'; }) ? 'radio'
+        : controls.some(function(c) { return c.type === 'checkbox'; }) ? 'checkbox'
+        : controls.some(function(c) { return c.tagName === 'SELECT'; }) ? 'select'
+        : controls.some(function(c) { return c.tagName === 'TEXTAREA'; }) ? 'textarea'
+        : controls.some(function(c) { return c.isContentEditable; }) ? 'contenteditable'
+        : 'text';
+      var question = findQuestionTitle(group, first) || findLabel(first, form) || first.placeholder || first.name || '';
+      var optionText = collectQuestionOptions(controls, type);
+      var controlIndexes = controls.map(function(c) { return allControls.indexOf(c); }).filter(function(i) { return i >= 0; });
+      return {
         surveyMode: true,
+        questionId: gi,
         question: question,
         questionText: question,
-        questionId: id,
-      });
-    });
+        index: controlIndexes[0] || 0,
+        controlIndexes: controlIndexes,
+        tag: first.tagName.toLowerCase(),
+        type: type,
+        name: first.name || first.id || '',
+        id: first.id || '',
+        placeholder: first.placeholder || '',
+        label: question,
+        radioOptions: type === 'radio' ? optionText : '',
+        checkboxOptions: type === 'checkbox' ? optionText : '',
+        options: type === 'select' ? optionText : '',
+        required: controls.some(function(c) { return c.required; }),
+      };
+    }).filter(Boolean);
   }
 
   function resetButton(btn, surveyMode) {
@@ -393,6 +492,7 @@ function triggerGlow(form) {
     var t = input.type;
     if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'reset') return;
     var container = input.closest('form, [role="form"]');
+    if (!container) container = findSurveyContainer(input);
     if (!container) container = findFormContainer(input);
     if (!container || container === activeForm) return;
     hideButton();
@@ -570,11 +670,7 @@ function triggerGlow(form) {
   }
 
   function applyFill(fields, result, form) {
-    const allInputs = form.querySelectorAll(FIELD_SELECTOR);
-    const inputArr = Array.from(allInputs).filter(function(el) {
-      const rect = el.getBoundingClientRect();
-      return el.isContentEditable || el.type === 'radio' || el.type === 'checkbox' || rect.width >= 20 || rect.height >= 20;
-    });
+    const inputArr = getVisibleControls(form);
     const nativeInputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     const nativeTextareaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
     console.log('[AIFF] applyFill called, result keys:', Object.keys(result), 'fields count:', fields.length);
@@ -585,11 +681,16 @@ function triggerGlow(form) {
       if (!field) continue;
       var idx = fields.indexOf(field);
       const value = result[idxStr];
+      const groupEls = (field.controlIndexes || []).map(function(i) { return inputArr[i]; }).filter(Boolean);
       let el = null;
-      for (let j = 0; j < inputArr.length; j++) {
-        if ((inputArr[j].name === field.name || inputArr[j].id === field.name) && field.name) { el = inputArr[j]; break; }
+      if (groupEls.length) {
+        el = groupEls[0];
+      } else {
+        for (let j = 0; j < inputArr.length; j++) {
+          if ((inputArr[j].name === field.name || inputArr[j].id === field.name) && field.name) { el = inputArr[j]; break; }
+        }
+        if (!el && field.index < inputArr.length) el = inputArr[field.index];
       }
-      if (!el && field.index < inputArr.length) el = inputArr[field.index];
       console.log('[AIFF] filling field', idx, 'name:', field.name, 'value:', (typeof value === 'string' ? value.slice(0,50) : String(value).slice(0,50)));
       if (!el) continue;
       if (el.tagName === 'SELECT') {
@@ -616,39 +717,42 @@ function triggerGlow(form) {
       } else if (el.tagName === 'TEXTAREA') {
         nativeTextareaSetter.call(el, value);
       } else if (el.type === 'radio') {
-        // Find the radio with matching value
-        if (el.value === value) el.checked = true;
-        else {
-          var radios = Array.prototype.filter.call(form.querySelectorAll('input[type="radio"]'), function(r) {
-            return r.name === field.name;
-          });
-          for (var ri = 0; ri < radios.length; ri++) {
-            var radioLabel = radios[ri].labels && radios[ri].labels[0] ? radios[ri].labels[0].textContent.trim() : '';
-            if (radios[ri].value === value || radioLabel === value) {
-              radios[ri].checked = true;
-              el = radios[ri];
-              break;
-            }
-          }
+        var targetValue = (value === null || value === undefined) ? '' : String(value).trim();
+        var radioGroup = groupEls.length
+          ? groupEls.filter(function(c) { return c.type === 'radio'; })
+          : Array.prototype.filter.call(form.querySelectorAll('input[type="radio"]'), function(r) { return r.name === field.name; });
+        var target = null;
+        for (var ri = 0; ri < radioGroup.length; ri++) {
+          radioGroup[ri].checked = false;
+          var radioLabel = radioGroup[ri].labels && radioGroup[ri].labels[0] ? radioGroup[ri].labels[0].textContent.trim() : controlLabel(radioGroup[ri]);
+          if (radioGroup[ri].value === targetValue || radioLabel === targetValue) target = radioGroup[ri];
+        }
+        if (target) {
+          target.checked = true;
+          el = target;
+        } else {
+          el = null;
         }
       } else if (el.type === 'checkbox') {
-        // Handle comma-separated values for multi-select checkboxes
         var vals = Array.isArray(value) ? value : String(value).split(',');
-        var cbs = Array.prototype.filter.call(form.querySelectorAll('input[type="checkbox"]'), function(c) {
-          return c.name === field.name;
-        });
+        var cbs = groupEls.length
+          ? groupEls.filter(function(c) { return c.type === 'checkbox'; })
+          : Array.prototype.filter.call(form.querySelectorAll('input[type="checkbox"]'), function(c) { return c.name === field.name; });
+        var matchedAny = false;
         for (var vi = 0; vi < vals.length; vi++) {
           var v = vals[vi].trim();
           for (var cbi = 0; cbi < cbs.length; cbi++) {
-            var cbLabel = cbs[cbi].labels && cbs[cbi].labels[0] ? cbs[cbi].labels[0].textContent.trim() : '';
-            if (cbs[cbi].value === v || cbLabel === v) { cbs[cbi].checked = true; break; }
+            var cbLabel = cbs[cbi].labels && cbs[cbi].labels[0] ? cbs[cbi].labels[0].textContent.trim() : controlLabel(cbs[cbi]);
+            if (cbs[cbi].value === v || cbLabel === v) { cbs[cbi].checked = true; matchedAny = true; break; }
           }
         }
+        el = matchedAny ? cbs[0] : null;
       } else if (el.isContentEditable) {
         el.textContent = value;
       } else {
         nativeInputSetter.call(el, value);
       }
+      if (!el) continue;
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
       el.classList.add('aff-filled');

@@ -137,6 +137,64 @@ const PAGE7_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8
 </form>
 </body></html>`;
 
+// Mirrors Tencent WJ survey DOM: no <form>, .question-list wrapper,
+// section.question > .question-head > h2.question-title, options inside
+// .question-body, and every radio/checkbox has a different name.
+const PAGE8_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>消费市场调查问卷</title></head>
+<body>
+<div class="survey-page">
+  <div class="survey-main">
+    <div class="survey-header"><h1>消费市场调查问卷</h1></div>
+    <div class="question-list">
+      <section class="question question-type-radio" id="question_q-1-17e5">
+        <div class="question-head">
+          <div class="question-tags"></div>
+          <h2 class="question-title">
+            <span class="question-seq"><b>01</b></span>
+            <span class="question-required"><i>*</i><i>必填</i></span>
+            <div class="text"><div class="pe pe-view"><p class="pe-line">您外出就餐的频率?</p></div></div>
+          </h2>
+        </div>
+        <div class="question-body">
+          <div class="checkbox-option"><input class="checkbox-input" type="radio" name="772-q-1-17e5" id="q-1-17e5-o-101-8ed3" value="o-101-8ed3"><label class="cell checkbox-cell" for="q-1-17e5-o-101-8ed3"><p class="cell-m"><div class="pe pe-view"><p class="pe-line">每天</p></div></p></label></div>
+          <div class="checkbox-option"><input class="checkbox-input" type="radio" name="985-q-1-17e5" id="q-1-17e5-o-102-e99c" value="o-102-e99c"><label class="cell checkbox-cell" for="q-1-17e5-o-102-e99c"><p class="cell-m"><div class="pe pe-view"><p class="pe-line">每周</p></div></p></label></div>
+          <div class="checkbox-option"><input class="checkbox-input" type="radio" name="604-q-1-17e5" id="q-1-17e5-o-103-e223" value="o-103-e223"><label class="cell checkbox-cell" for="q-1-17e5-o-103-e223"><p class="cell-m"><div class="pe pe-view"><p class="pe-line">每月</p></div></p></label></div>
+          <div class="checkbox-option"><input class="checkbox-input" type="radio" name="794-q-1-17e5" id="q-1-17e5-o-104-18db" value="o-104-18db"><label class="cell checkbox-cell" for="q-1-17e5-o-104-18db"><p class="cell-m"><div class="pe pe-view"><p class="pe-line">很少</p></div></p></label></div>
+        </div>
+      </section>
+      <section class="question question-type-checkbox" id="question_q-2-91f0">
+        <div class="question-head">
+          <div class="question-tags"><span class="question-tag tag">多选</span></div>
+          <h2 class="question-title">
+            <span class="question-seq"><b>02</b></span>
+            <span class="question-required"><i>*</i><i>必填</i></span>
+            <div class="text"><div class="pe pe-view"><p class="pe-line">您通常选择哪些就餐渠道?</p></div></div>
+          </h2>
+        </div>
+        <div class="question-body">
+          <div class="checkbox-option"><input class="checkbox-input" type="checkbox" name="773-q-2-a2b3" id="q-2-a2b3-o-101-f59a" value="o-101-f59a"><label class="cell checkbox-cell" for="q-2-a2b3-o-101-f59a"><p class="cell-m"><div class="pe pe-view"><p class="pe-line">餐厅</p></div></p></label></div>
+          <div class="checkbox-option"><input class="checkbox-input" type="checkbox" name="986-q-2-a2b3" id="q-2-a2b3-o-102-d300" value="o-102-d300"><label class="cell checkbox-cell" for="q-2-a2b3-o-102-d300"><p class="cell-m"><div class="pe pe-view"><p class="pe-line">外卖</p></div></p></label></div>
+          <div class="checkbox-option"><input class="checkbox-input" type="checkbox" name="605-q-2-a2b3" id="q-2-a2b3-o-103-5013" value="o-103-5013"><label class="cell checkbox-cell" for="q-2-a2b3-o-103-5013"><p class="cell-m"><div class="pe pe-view"><p class="pe-line">在家做饭</p></div></p></label></div>
+        </div>
+      </section>
+      <section class="question question-type-textarea" id="question_q-3-9ce3">
+        <div class="question-head">
+          <div class="question-tags"></div>
+          <h2 class="question-title">
+            <span class="question-seq"><b>03</b></span>
+            <span class="question-required"><i>*</i><i>必填</i></span>
+            <div class="text"><div class="pe pe-view"><p class="pe-line">请谈谈您对本地餐饮服务的建议</p></div></div>
+          </h2>
+        </div>
+        <div class="question-body">
+          <textarea class="question-input" name="q3"></textarea>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+</body></html>`;
+
 function parseFields(userMessage) {
   const block = String(userMessage || '').split('Form Fields:\n')[1] || '';
   const fields = [];
@@ -202,6 +260,11 @@ function parseSurveyQuestions(userMessage) {
       res.end(PAGE7_HTML);
       return;
     }
+    if (u.pathname === '/tencent') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE8_HTML);
+      return;
+    }
     if (u.pathname === '/mock') {
       let body = '';
       req.on('data', c => body += c);
@@ -215,7 +278,10 @@ function parseSurveyQuestions(userMessage) {
           if (userMsg.includes('Survey/Exam Questions')) {
             result = {};
             parseSurveyQuestions(userMsg).forEach(q => {
-              if (q.text.indexOf('1+1') >= 0) result[String(q.idx)] = '2';
+              if (q.text.indexOf('外出就餐') >= 0) result[String(q.idx)] = '每周';
+              else if (q.text.indexOf('就餐渠道') >= 0) result[String(q.idx)] = '餐厅,外卖';
+              else if (q.text.indexOf('本地餐饮服务的建议') >= 0) result[String(q.idx)] = '希望增加更多平价且健康的套餐。';
+              else if (q.text.indexOf('1+1') >= 0) result[String(q.idx)] = '2';
               else if (q.text.indexOf('Rust') >= 0) result[String(q.idx)] = 'Rust 的优势是内存安全与高性能并发。';
               else if (q.text.indexOf('整体产品') >= 0) result[String(q.idx)] = '满意';
               else if (q.text.indexOf('多选') >= 0) result[String(q.idx)] = '智能填充,快捷键';
@@ -505,6 +571,37 @@ function parseSurveyQuestions(userMessage) {
       e2: document.querySelector('textarea[name="e2"]').value,
     }));
     ok('exam answers filled', examFilled.e1 === 'a' && examFilled.e2.indexOf('内存安全') >= 0, JSON.stringify(examFilled));
+
+    await page.goto('http://127.0.0.1:' + port + '/tencent');
+    await page.waitForSelector('.question-list', { timeout: 5000 });
+    await page.locator('input[type="radio"]').first().focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    const tencentBtnText = await page.locator('.aff-btn').textContent();
+    ok('tencent survey shows questionnaire button', tencentBtnText.indexOf('问卷答题') >= 0, 'text=' + tencentBtnText.trim());
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const tencentPreview = await page.evaluate(() => ({
+      count: document.querySelectorAll('.aff-preview-item').length,
+      labels: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.textContent),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    ok('tencent survey preview has 3 answers', tencentPreview.count === 3, JSON.stringify(tencentPreview));
+    ok('tencent preview strips seq/required and uses question text', tencentPreview.labels[0].indexOf('外出就餐') >= 0 && tencentPreview.labels[1].indexOf('就餐渠道') >= 0, JSON.stringify(tencentPreview.labels));
+    ok('tencent preview shows AI answers', tencentPreview.values.includes('每周') && tencentPreview.values.includes('餐厅,外卖'), JSON.stringify(tencentPreview.values));
+    await page.click('#aff-confirm');
+    await wait(400);
+    const tencentFilled = await page.evaluate(() => ({
+      weekly: !!document.querySelector('input[name="985-q-1-17e5"]') && document.querySelector('input[name="985-q-1-17e5"]').checked,
+      radioCount: document.querySelectorAll('input[type="radio"]:checked').length,
+      checks: Array.from(document.querySelectorAll('input[type="checkbox"]:checked')).map(x => (x.labels && x.labels[0] ? x.labels[0].textContent.trim() : x.value)),
+      q3: document.querySelector('textarea[name="q3"]').value,
+    }));
+    ok('tencent survey answers filled',
+      tencentFilled.weekly && tencentFilled.radioCount === 1 &&
+      tencentFilled.checks.join(',') === '餐厅,外卖' &&
+      tencentFilled.q3.indexOf('健康') >= 0,
+      JSON.stringify(tencentFilled));
 
     const uncaught = errors.filter(e => /Uncaught|TypeError|ReferenceError|SyntaxError/.test(e));
     ok('no uncaught page errors', uncaught.length === 0, uncaught.join(' | ') || errors.join(' | ') || 'none');
