@@ -30,7 +30,7 @@ function env(name, fallback) {
 function json(data, status) {
   return {
     statusCode: status || 200,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS },
     body: JSON.stringify(data),
   };
 }
@@ -38,7 +38,7 @@ function json(data, status) {
 function textHtml(htmlText, status) {
   return {
     statusCode: status || 200,
-    headers: { 'Content-Type': 'text/html; charset=utf-8', ...CORS },
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...CORS },
     body: htmlText,
   };
 }
@@ -716,6 +716,7 @@ const PRIVACY_HTML = [
 
 const ADMIN_HTML = [
   '<!doctype html>',
+  '<!-- admin v2 2026-08-09 -->',
   '<html lang="zh-CN">',
   '<head>',
   '<meta charset="utf-8">',
