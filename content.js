@@ -11,6 +11,7 @@
   let previewMode = true;
   let licenseActive = false;
   let aiTotalUsage = 0;
+  let lastRightClickedField = null;
   const FREE_AI_TOTAL_LIMIT = 10;
   const FIELD_SELECTOR = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]';
   // Generic DOM hints for survey/quiz engines. These are semantic markers
@@ -500,6 +501,11 @@ function triggerGlow(form) {
     showButtonForForm(container);
   });
 
+  document.addEventListener('contextmenu', function(e) {
+    var target = e.target;
+    lastRightClickedField = target && target.closest ? target.closest(FIELD_SELECTOR) : null;
+  }, true);
+
   let scrollTicking = false;
   window.addEventListener('scroll', () => {
     if (!scrollTicking) {
@@ -515,11 +521,55 @@ function triggerGlow(form) {
     if (currentBtn && activeForm) positionButton(currentBtn, activeForm);
   });
 
+  function isFillableElement(el) {
+    if (!el || !el.closest) return false;
+    if (el.isContentEditable) return true;
+    var tag = el.tagName;
+    if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (tag === 'INPUT') {
+      var t = (el.type || '').toLowerCase();
+      return ['hidden', 'submit', 'button', 'reset', 'image', 'file'].indexOf(t) === -1;
+    }
+    return false;
+  }
+
+  function pickFieldForElement(fields, el, form, surveyMode) {
+    if (!el || !fields || !fields.length) return null;
+    if (surveyMode) {
+      var allControls = getVisibleControls(form);
+      var ci = allControls.indexOf(el);
+      if (ci >= 0) {
+        for (var i = 0; i < fields.length; i++) {
+          var idxs = fields[i].controlIndexes || [];
+          if (idxs.indexOf(ci) !== -1) return fields[i];
+        }
+      }
+      return null;
+    }
+    var rawList = Array.prototype.slice.call(form.querySelectorAll(FIELD_SELECTOR));
+    var ri = rawList.indexOf(el);
+    if (ri >= 0) {
+      for (var j = 0; j < fields.length; j++) {
+        if (fields[j].index === ri) return fields[j];
+      }
+    }
+    for (var k = 0; k < fields.length; k++) {
+      var name = el.name || el.id || '';
+      if (name && (fields[k].name === name || fields[k].id === name)) return fields[k];
+    }
+    return null;
+  }
+
   // ===== AI Fill Logic =====
-  async function handleFill(form, btn) {
-    const surveyMode = btn && btn.getAttribute('data-survey') === '1';
-    const fields = surveyMode ? extractSurveyFields(form) : extractFields(form);
-    if (fields.length === 0) {
+  async function handleFill(form, btn, singleEl, surveyModeOverride) {
+    const surveyMode = surveyModeOverride !== undefined ? surveyModeOverride : (btn && btn.getAttribute('data-survey') === '1');
+    const allFields = surveyMode ? extractSurveyFields(form) : extractFields(form);
+    let fields = allFields;
+    if (singleEl) {
+      const picked = pickFieldForElement(allFields, singleEl, form, surveyMode);
+      fields = picked ? [picked] : [];
+    }
+    if (!fields || fields.length === 0) {
       showToast('未检测到可填充的表单字段', true);
       return;
     }
@@ -995,6 +1045,32 @@ function showToast(msg, isError) {
   // Keyboard shortcut handler
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'triggerFill') {
+      if (msg.source === 'contextMenu') {
+        var rightClicked = lastRightClickedField;
+        if (!rightClicked || !isFillableElement(rightClicked)) {
+          var activeEl = document.activeElement;
+          rightClicked = activeEl && activeEl.closest ? activeEl.closest(FIELD_SELECTOR) : null;
+        }
+        if (!rightClicked || !isFillableElement(rightClicked)) {
+          showToast('请先右键点击需要填充的输入框', true);
+          sendResponse({ ok: false });
+          return;
+        }
+        var singleForm = rightClicked.closest('form, [role="form"]') || findFormContainer(rightClicked);
+        if (!singleForm) {
+          showToast('未检测到可填充的表单', true);
+          sendResponse({ ok: false });
+          return;
+        }
+        var singleBtn = currentBtn || {
+          classList: { add: function() {}, remove: function() {} },
+          innerHTML: '',
+          getAttribute: function() { return null; }
+        };
+        handleFill(singleForm, singleBtn, rightClicked, looksLikeSurvey(singleForm));
+        sendResponse({ ok: true });
+        return;
+      }
       var form = activeForm || document.querySelector('form');
       if (!form) {
         showToast('未检测到表单，请先点击表单区域', true);
@@ -1005,10 +1081,10 @@ function showToast(msg, isError) {
       if (!btn) {
         showButtonForForm(form);
         setTimeout(function() {
-          if (currentBtn) handleFill(form, currentBtn);
+          if (currentBtn) handleFill(form, currentBtn, null);
         }, 150);
       } else {
-        handleFill(form, btn);
+        handleFill(form, btn, null);
       }
       sendResponse({ ok: true });
     }

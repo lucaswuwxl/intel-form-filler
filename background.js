@@ -56,7 +56,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     chrome.runtime.openOptionsPage();
   }
   if (info.menuItemId === 'aiFill' && tab && tab.id != null) {
-    chrome.tabs.sendMessage(tab.id, { type: 'triggerFill' }, function() { if (chrome.runtime.lastError) {} });
+    chrome.tabs.sendMessage(tab.id, { type: 'triggerFill', source: 'contextMenu' }, function() { if (chrome.runtime.lastError) {} });
   }
 });
 
@@ -65,7 +65,7 @@ chrome.commands.onCommand.addListener((command) => {
   if (command === 'ai-fill') {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       if (tabs[0]) {
-        chrome.tabs.sendMessage(tabs[0].id, { type: 'triggerFill' }, function() { if (chrome.runtime.lastError) {} });
+        chrome.tabs.sendMessage(tabs[0].id, { type: 'triggerFill', source: 'shortcut' }, function() { if (chrome.runtime.lastError) {} });
       }
     });
   }
