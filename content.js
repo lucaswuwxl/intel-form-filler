@@ -110,7 +110,24 @@ function triggerGlow(form) {
     });
   }
 
-function findLabel(el, form) {
+  function precedingFieldText(parent, el) {
+    if (!parent || parent === el) return '';
+    var children = parent.children;
+    for (var i = 0; i < children.length; i++) {
+      var child = children[i];
+      if (child === el) break;
+      if (child.querySelector('input, textarea, select')) continue;
+      if (!/^(LABEL|SPAN|DIV|P|H[1-6]|DT|DD|TD|TH|STRONG|EM)$/i.test(child.tagName)) continue;
+      var cls = (child.className || '').toString().toLowerCase();
+      if (/(prefix|icon|append|suffix|btn|button|error|tip|placeholder)/.test(cls)) continue;
+      var text = (child.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || text.length > 40 || /[，。；：！？、]/.test(text)) continue;
+      return text;
+    }
+    return '';
+  }
+
+  function findLabel(el, form) {
     // For radio/checkbox groups, find the group label
     if (el.type === 'radio' || el.type === 'checkbox') {
       // Look for a parent .field or similar container with a label
@@ -131,8 +148,24 @@ function findLabel(el, form) {
     }
     var prev = el.previousElementSibling;
     if (prev && prev.tagName === 'LABEL') return prev.textContent.trim();
+    var labelledby = el.getAttribute('aria-labelledby');
+    if (labelledby) {
+      var refs = labelledby.split(/\s+/).map(function(id) {
+        return document.querySelector('#' + CSS.escape(id));
+      }).filter(Boolean);
+      if (refs.length) {
+        var joined = refs.map(function(n) { return (n.textContent || '').trim(); }).filter(Boolean).join(' ');
+        if (joined) return joined;
+      }
+    }
     var aria = el.getAttribute('aria-label');
     if (aria) return aria.trim();
+    var parent = el.parentElement;
+    while (parent && parent !== form) {
+      var wrapperLabel = precedingFieldText(parent, el);
+      if (wrapperLabel) return wrapperLabel;
+      parent = parent.parentElement;
+    }
     return '';
   }
 
@@ -221,13 +254,15 @@ function findLabel(el, form) {
     });
   }
 
-  document.querySelectorAll('form').forEach(attachToForm);
+  document.querySelectorAll('form, [role="form"]').forEach(attachToForm);
 
   function findFormContainer(input) {
     var el = input.parentElement;
+    var pageInputCount = document.querySelectorAll('input:not([type="hidden"]), textarea, select').length;
     while (el && el !== document.body && el !== document.documentElement) {
       var count = el.querySelectorAll('input:not([type="hidden"]), textarea, select').length;
       if (count >= 2) return el;
+      if (count === 1 && pageInputCount === 1 && /field|input|login|sign|form|register|auth|account|modal|phone|mobile/.test((el.className || '').toString().toLowerCase())) return el;
       var cls = (el.className || '').toString().toLowerCase();
       if (/login|sign|form|register|auth|account|modal/.test(cls) && count >= 1) return el;
       el = el.parentElement;
@@ -242,7 +277,7 @@ function findLabel(el, form) {
     if (!input) return;
     var t = input.type;
     if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'reset') return;
-    var container = input.closest('form');
+    var container = input.closest('form, [role="form"]');
     if (!container) container = findFormContainer(input);
     if (!container || container === activeForm) return;
     hideButton();
@@ -294,7 +329,8 @@ function findLabel(el, form) {
         showToast('AI 推荐次数已用完（共 ' + FREE_AI_TOTAL_LIMIT + ' 次），已切换为档案匹配填充，解锁 Pro 后可无限推荐', false);
       }
       console.log('[AIFF] Profile sent to AI:', JSON.stringify(profile));
-      const result = await callAI(storage, fields, profile, recommendMode);
+      const rawResult = await callAI(storage, fields, profile, recommendMode);
+      const result = normalizeResultKeys(fields, rawResult);
       if (!result || Object.keys(result).length === 0) {
         showToast('AI 未返回有效结果，请重试', true);
         return;
@@ -362,6 +398,54 @@ function findLabel(el, form) {
     });
   }
 
+
+  function normalizeFieldKey(s) {
+    return String(s || '').toLowerCase().replace(/[\s:：*（）()\-_/\\]+/g, '');
+  }
+
+  function findFieldByKey(fields, key) {
+    if (!fields || !fields.length) return null;
+    var raw = String(key || '').trim();
+    var idx = parseInt(raw, 10);
+    if (!isNaN(idx) && String(idx) === raw && idx >= 0 && idx < fields.length) return fields[idx];
+    var hit = fields.find(function(f) { return f.name === raw || f.id === raw; });
+    if (hit) return hit;
+    var norm = normalizeFieldKey(raw);
+    if (!norm) {
+      if (fields.length === 1) return fields[0];
+      return null;
+    }
+    hit = fields.find(function(f) {
+      return (f.name && normalizeFieldKey(f.name) === norm) ||
+             (f.id && normalizeFieldKey(f.id) === norm) ||
+             (f.placeholder && normalizeFieldKey(f.placeholder) === norm) ||
+             (f.label && normalizeFieldKey(f.label) === norm);
+    });
+    if (hit) return hit;
+    hit = fields.find(function(f) {
+      var ph = normalizeFieldKey(f.placeholder);
+      var lb = normalizeFieldKey(f.label);
+      return (ph && (ph.indexOf(norm) !== -1 || norm.indexOf(ph) !== -1)) ||
+             (lb && (lb.indexOf(norm) !== -1 || norm.indexOf(lb) !== -1));
+    });
+    return hit || null;
+  }
+
+  function normalizeResultKeys(fields, result) {
+    var out = {};
+    var keys = Object.keys(result || {});
+    for (var i = 0; i < keys.length; i++) {
+      var field = findFieldByKey(fields, keys[i]);
+      if (!field) continue;
+      out[String(fields.indexOf(field))] = result[keys[i]];
+    }
+    if (Object.keys(out).length === 0 && keys.length === 1 && fields.length === 1) {
+      var v = result[keys[0]];
+      if (v !== undefined && v !== null && v !== '') out['0'] = v;
+    }
+    return out;
+  }
+
   function applyFill(fields, result, form) {
     const allInputs = form.querySelectorAll(
       'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select'
@@ -376,16 +460,9 @@ function findLabel(el, form) {
     const keys = Object.keys(result);
     for (let k = 0; k < keys.length; k++) {
       const idxStr = keys[k];
-      var idx = parseInt(idxStr);
-      var field;
-      if (isNaN(idx)) {
-        // Named key: find field by name
-        field = fields.find(function(f) { return f.name === idxStr; });
-        if (!field) continue;
-      } else {
-        if (idx >= fields.length) continue;
-        field = fields[idx];
-      }
+      var field = findFieldByKey(fields, idxStr);
+      if (!field) continue;
+      var idx = fields.indexOf(field);
       const value = result[idxStr];
       let el = null;
       for (let j = 0; j < inputArr.length; j++) {
@@ -454,12 +531,9 @@ function findLabel(el, form) {
       }
       for (let i = 0; i < keys.length; i++) {
         const idxStr = keys[i];
-        const idx = parseInt(idxStr);
-        var field = fields[idx];
-        if (!field) {
-          field = fields.find(function(f) { return f.name === idxStr; });
-        }
+        var field = findFieldByKey(fields, idxStr);
         if (!field) continue;
+        const idx = fields.indexOf(field);
         const label = field.label || field.placeholder || field.name || '字段 ' + idx;
         var val = result[idxStr];
         if (!val) continue;
