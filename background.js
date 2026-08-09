@@ -98,7 +98,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (sd && sd.ok) {
             licenseActive = sd.pro === true;
             if (typeof sd.usage === 'number') usage = sd.usage;
-            chrome.storage.sync.set({ aiTotalUsage: usage });
+            chrome.storage.sync.set({ aiTotalUsage: usage, licenseActive: licenseActive });
           }
         } catch (e) {}
         sendResponse({
@@ -149,7 +149,8 @@ function getBrowserProfileInfo() {
 async function handleCallAI(msg) {
   if (msg.aiRecommend === true) {
     const st = await chrome.storage.sync.get(['licenseActive', 'aiTotalUsage', 'licenseKey']);
-    if (st.licenseActive !== true) {
+    const hasPro = st.licenseActive === true || !!(st.licenseKey && String(st.licenseKey).trim());
+    if (!hasPro) {
       const usage = st.aiTotalUsage || 0;
       if (usage >= 10) {
         throw new Error('AI 推荐次数已用完（共 10 次），解锁 Pro 使用无限推荐');

@@ -195,6 +195,87 @@ const PAGE8_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8
 </div>
 </body></html>`;
 
+// Generic BEM-style survey engine: same-name options per question and no <form>.
+const PAGE9_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>网购习惯调查</title></head>
+<body>
+<div class="survey-container">
+  <h1>网购习惯调查</h1>
+  <section class="survey-question">
+    <h3 class="survey-question__title">您每月网购的次数是?</h3>
+    <div class="survey-question__body">
+      <label><input type="radio" name="n1" value="1-2">1-2次</label>
+      <label><input type="radio" name="n1" value="3-5">3-5次</label>
+      <label><input type="radio" name="n1" value="6+">6次以上</label>
+    </div>
+  </section>
+  <section class="survey-question">
+    <h3 class="survey-question__title">您常购买哪些品类？（多选）</h3>
+    <div class="survey-question__body">
+      <label><input type="checkbox" name="cat" value="digital">数码产品</label>
+      <label><input type="checkbox" name="cat" value="clothes">服饰鞋包</label>
+      <label><input type="checkbox" name="cat" value="food">食品生鲜</label>
+    </div>
+  </section>
+  <section class="survey-question">
+    <h3 class="survey-question__title">请留下您的建议</h3>
+    <div class="survey-question__body">
+      <textarea name="suggest"></textarea>
+    </div>
+  </section>
+</div>
+</body></html>`;
+
+// Classic <form> + <fieldset> + <legend> quiz structure.
+const PAGE10_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>小测验</title></head>
+<body>
+<form id="quizForm" class="mini-quiz">
+  <fieldset>
+    <legend>2+2=?</legend>
+    <label><input type="radio" name="math" value="3">3</label>
+    <label><input type="radio" name="math" value="4">4</label>
+    <label><input type="radio" name="math" value="5">5</label>
+  </fieldset>
+  <fieldset>
+    <legend>请选择您熟悉的语言（多选）</legend>
+    <label><input type="checkbox" name="lang" value="python">Python</label>
+    <label><input type="checkbox" name="lang" value="js">JavaScript</label>
+    <label><input type="checkbox" name="lang" value="go">Go</label>
+  </fieldset>
+  <fieldset>
+    <legend>您的学号</legend>
+    <input name="sid" type="text">
+  </fieldset>
+</form>
+</body></html>`;
+
+// Google-Forms-like: role=heading titles inside question-item containers.
+const PAGE11_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>服务满意度</title></head>
+<body>
+<div id="roleForm" role="form">
+  <div class="question-item" role="listitem">
+    <div role="heading" aria-level="2">您对本次服务是否满意?</div>
+    <div role="radiogroup">
+      <label><input type="radio" name="r1" value="good">满意</label>
+      <label><input type="radio" name="r1" value="ok">一般</label>
+      <label><input type="radio" name="r1" value="bad">不满意</label>
+    </div>
+  </div>
+  <div class="question-item" role="listitem">
+    <div role="heading" aria-level="2">您会推荐给朋友吗？</div>
+    <div role="radiogroup">
+      <label><input type="radio" name="r2" value="yes">会</label>
+      <label><input type="radio" name="r2" value="no">不会</label>
+    </div>
+  </div>
+  <div class="question-item" role="listitem">
+    <div role="heading" aria-level="2">其他建议</div>
+    <div role="textbox">
+      <textarea name="advice"></textarea>
+    </div>
+  </div>
+</div>
+</body></html>`;
+
 function parseFields(userMessage) {
   const block = String(userMessage || '').split('Form Fields:\n')[1] || '';
   const fields = [];
@@ -265,6 +346,21 @@ function parseSurveyQuestions(userMessage) {
       res.end(PAGE8_HTML);
       return;
     }
+    if (u.pathname === '/bem-survey') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE9_HTML);
+      return;
+    }
+    if (u.pathname === '/fieldset-quiz') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE10_HTML);
+      return;
+    }
+    if (u.pathname === '/role-survey') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE11_HTML);
+      return;
+    }
     if (u.pathname === '/mock') {
       let body = '';
       req.on('data', c => body += c);
@@ -278,7 +374,16 @@ function parseSurveyQuestions(userMessage) {
           if (userMsg.includes('Survey/Exam Questions')) {
             result = {};
             parseSurveyQuestions(userMsg).forEach(q => {
-              if (q.text.indexOf('外出就餐') >= 0) result[String(q.idx)] = '每周';
+              if (q.text.indexOf('网购') >= 0) result[String(q.idx)] = '3-5次';
+              else if (q.text.indexOf('品类') >= 0) result[String(q.idx)] = '数码产品,服饰鞋包';
+              else if (q.text.indexOf('请留下您的建议') >= 0) result[String(q.idx)] = '希望物流更快一些。';
+              else if (q.text.indexOf('2+2') >= 0) result[String(q.idx)] = '4';
+              else if (q.text.indexOf('熟悉的语言') >= 0) result[String(q.idx)] = 'Python,JavaScript';
+              else if (q.text.indexOf('学号') >= 0) result[String(q.idx)] = '2026001';
+              else if (q.text.indexOf('本次服务是否满意') >= 0) result[String(q.idx)] = '满意';
+              else if (q.text.indexOf('推荐给朋友') >= 0) result[String(q.idx)] = '会';
+              else if (q.text.indexOf('其他建议') >= 0) result[String(q.idx)] = '整体不错。';
+              else if (q.text.indexOf('外出就餐') >= 0) result[String(q.idx)] = '每周';
               else if (q.text.indexOf('就餐渠道') >= 0) result[String(q.idx)] = '餐厅,外卖';
               else if (q.text.indexOf('本地餐饮服务的建议') >= 0) result[String(q.idx)] = '希望增加更多平价且健康的套餐。';
               else if (q.text.indexOf('1+1') >= 0) result[String(q.idx)] = '2';
@@ -408,6 +513,24 @@ function parseSurveyQuestions(userMessage) {
       return { count: items.length, label, value };
     });
     ok('preview has 1 item', item.count === 1, JSON.stringify(item));
+    // Preview panel can be dragged by its title bar.
+    const dragBefore = await page.evaluate(() => {
+      const p = document.querySelector(".aff-preview");
+      const r = p.getBoundingClientRect();
+      return { left: r.left, top: r.top };
+    });
+    const hBox = await page.locator(".aff-preview h3").boundingBox();
+    await page.mouse.move(hBox.x + hBox.width / 2, hBox.y + hBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hBox.x + hBox.width / 2 + 80, hBox.y + hBox.height / 2 + 50, { steps: 5 });
+    await page.mouse.up();
+    await wait(150);
+    const dragAfter = await page.evaluate(() => {
+      const p = document.querySelector(".aff-preview");
+      const r = p.getBoundingClientRect();
+      return { left: r.left, top: r.top, styleLeft: p.style.left, transform: p.style.transform };
+    });
+    ok("preview panel draggable", dragAfter.styleLeft && dragAfter.transform === "none" && Math.abs(dragAfter.left - dragBefore.left) > 20, JSON.stringify({ before: dragBefore, after: dragAfter }));
     ok('preview shows phone value', item.value === '15087902089', JSON.stringify(item));
 
     await page.click('#aff-confirm');
@@ -603,6 +726,156 @@ function parseSurveyQuestions(userMessage) {
       tencentFilled.q3.indexOf('健康') >= 0,
       JSON.stringify(tencentFilled));
 
+    await page.goto('http://127.0.0.1:' + port + '/bem-survey');
+    await page.waitForSelector('.survey-container', { timeout: 5000 });
+    await page.locator('input[type="radio"]').first().focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    const bemBtnText = await page.locator('.aff-btn').textContent();
+    ok('bem survey shows questionnaire button', bemBtnText.indexOf('问卷答题') >= 0, 'text=' + bemBtnText.trim());
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const bemPreview = await page.evaluate(() => ({
+      count: document.querySelectorAll('.aff-preview-item').length,
+      labels: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.textContent),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    ok('bem survey preview has 3 answers', bemPreview.count === 3, JSON.stringify(bemPreview));
+    ok('bem survey uses title text', bemPreview.labels[0].indexOf('网购') >= 0 && bemPreview.labels[1].indexOf('品类') >= 0, JSON.stringify(bemPreview.labels));
+    ok('bem survey shows AI answers', bemPreview.values.includes('3-5次') && bemPreview.values.includes('数码产品,服饰鞋包'), JSON.stringify(bemPreview.values));
+    await page.click('#aff-confirm');
+    await wait(400);
+    const bemFilled = await page.evaluate(() => ({
+      radio: document.querySelector('input[name="n1"]:checked') ? document.querySelector('input[name="n1"]:checked').value : '',
+      checks: Array.from(document.querySelectorAll('input[name="cat"]:checked')).map(x => (x.labels && x.labels[0] ? x.labels[0].textContent.trim() : x.value)),
+      text: document.querySelector('textarea[name="suggest"]').value,
+    }));
+    ok('bem survey answers filled', bemFilled.radio === '3-5' && bemFilled.checks.join(',') === '数码产品,服饰鞋包' && bemFilled.text.indexOf('物流') >= 0, JSON.stringify(bemFilled));
+
+    await page.goto('http://127.0.0.1:' + port + '/fieldset-quiz');
+    await page.waitForSelector('#quizForm', { timeout: 5000 });
+    await page.locator('#quizForm').hover();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const quizPreview = await page.evaluate(() => ({
+      count: document.querySelectorAll('.aff-preview-item').length,
+      labels: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.textContent),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    ok('fieldset quiz preview has 3 answers', quizPreview.count === 3, JSON.stringify(quizPreview));
+    ok('fieldset quiz uses legend text', quizPreview.labels[0].indexOf('2+2') >= 0 && quizPreview.labels[2].indexOf('学号') >= 0, JSON.stringify(quizPreview.labels));
+    await page.click('#aff-confirm');
+    await wait(400);
+    const quizFilled = await page.evaluate(() => ({
+      math: document.querySelector('input[name="math"]:checked') ? document.querySelector('input[name="math"]:checked').value : '',
+      langs: Array.from(document.querySelectorAll('input[name="lang"]:checked')).map(x => (x.labels && x.labels[0] ? x.labels[0].textContent.trim() : x.value)),
+      sid: document.querySelector('input[name="sid"]').value,
+    }));
+    ok('fieldset quiz answers filled', quizFilled.math === '4' && quizFilled.langs.join(',') === 'Python,JavaScript' && quizFilled.sid === '2026001', JSON.stringify(quizFilled));
+
+    await page.goto('http://127.0.0.1:' + port + '/role-survey');
+    await page.waitForSelector('#roleForm', { timeout: 5000 });
+    await page.locator('input[type="radio"]').first().focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const rolePreview = await page.evaluate(() => ({
+      count: document.querySelectorAll('.aff-preview-item').length,
+      labels: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.textContent),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    ok('role survey preview has 3 answers', rolePreview.count === 3, JSON.stringify(rolePreview));
+    ok('role survey uses heading text', rolePreview.labels[0].indexOf('是否满意') >= 0 && rolePreview.labels[1].indexOf('推荐给朋友') >= 0, JSON.stringify(rolePreview.labels));
+    await page.click('#aff-confirm');
+    await wait(400);
+    const roleFilled = await page.evaluate(() => ({
+      r1: document.querySelector('input[name="r1"]:checked') ? document.querySelector('input[name="r1"]:checked').value : '',
+      r2: document.querySelector('input[name="r2"]:checked') ? document.querySelector('input[name="r2"]:checked').value : '',
+      advice: document.querySelector('textarea[name="advice"]').value,
+    }));
+    ok('role survey answers filled', roleFilled.r1 === 'good' && roleFilled.r2 === 'yes' && roleFilled.advice.indexOf('整体') >= 0, JSON.stringify(roleFilled));
+
+    // Pro with a license key but stale local boolean must bypass the 10-use quota.
+    await page.goto("chrome-extension://" + extId + "/options/options.html");
+    await page.waitForSelector("#apiProvider", { timeout: 8000 });
+    await page.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true,
+          previewMode: true,
+          aiRecommend: true,
+          learningMode: false,
+          licenseActive: false,
+          licenseKey: "TEST-PRO-KEY",
+          apiProvider: "deepseek",
+          apiEndpoint: mockEndpoint,
+          apiKey: "sk-verify-mock",
+          apiModel: "deepseek-v4-flash",
+          aiTotalUsage: 20,
+        }, resolve);
+      });
+    }, mockEndpoint);
+    const sw = ctx.serviceWorkers()[0];
+    await sw.evaluate(() => {
+      const realFetch = globalThis.fetch.bind(globalThis);
+      globalThis.fetch = async (url, opts) => {
+        const u = String(url || "");
+        if (u.indexOf("ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/recommend") >= 0) {
+          return new Response(JSON.stringify({ ok: true, usage: 20, result: { "0": "13800138000", "1": "test note" } }), {
+            status: 200, headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (u.indexOf("ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/status") >= 0) {
+          return new Response(JSON.stringify({ ok: true, pro: true, usage: 20 }), {
+            status: 200, headers: { "Content-Type": "application/json" },
+          });
+        }
+        return realFetch(url, opts);
+      };
+    });
+    await page.goto("http://127.0.0.1:" + port + "/two");
+    await page.waitForSelector("input#phone", { timeout: 5000 });
+    await page.locator("input#phone").focus();
+    await page.waitForSelector(".aff-btn.aff-visible", { timeout: 8000 });
+    await page.click(".aff-btn");
+    await page.waitForSelector(".aff-preview-overlay", { timeout: 15000 });
+    await page.waitForSelector(".aff-preview-item", { timeout: 8000 });
+    const proQuota = await page.evaluate(() => ({
+      toast: Array.from(document.querySelectorAll(".aff-toast")).map(x => x.textContent).join("|"),
+      values: Array.from(document.querySelectorAll(".aff-preview-value")).map(x => x.textContent),
+    }));
+    ok("pro key bypasses 10-use quota", proQuota.toast.indexOf("已用完") < 0 && proQuota.values.length >= 1, JSON.stringify(proQuota));
+
+    // Free user at the quota limit must still be blocked.
+    await page.goto("chrome-extension://" + extId + "/options/options.html");
+    await page.waitForSelector("#apiProvider", { timeout: 8000 });
+    await page.evaluate(async () => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true,
+          previewMode: true,
+          aiRecommend: true,
+          learningMode: false,
+          licenseActive: false,
+          licenseKey: "",
+          aiTotalUsage: 20,
+        }, resolve);
+      });
+    });
+    await page.goto("http://127.0.0.1:" + port + "/two");
+    await page.waitForSelector("input#phone", { timeout: 5000 });
+    await page.locator("input#phone").focus();
+    await page.waitForSelector(".aff-btn.aff-visible", { timeout: 8000 });
+    await page.click(".aff-btn");
+    await wait(600);
+    const freeQuota = await page.evaluate(() => ({
+      toast: Array.from(document.querySelectorAll(".aff-toast")).map(x => x.textContent).join("|"),
+      hasOverlay: !!document.querySelector(".aff-preview-overlay"),
+    }));
+    ok("free quota still blocks after 10 uses", freeQuota.toast.indexOf("已用完") >= 0 && !freeQuota.hasOverlay, JSON.stringify(freeQuota));
     const uncaught = errors.filter(e => /Uncaught|TypeError|ReferenceError|SyntaxError/.test(e));
     ok('no uncaught page errors', uncaught.length === 0, uncaught.join(' | ') || errors.join(' | ') || 'none');
   } catch (e) {

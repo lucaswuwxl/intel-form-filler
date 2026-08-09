@@ -13,6 +13,10 @@
   let aiTotalUsage = 0;
   const FREE_AI_TOTAL_LIMIT = 10;
   const FIELD_SELECTOR = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]';
+  // Generic DOM hints for survey/quiz engines. These are semantic markers
+  // (question-ish containers and title-ish elements), not per-site selectors.
+  const SURVEY_NODE_SELECTOR = '.question, .survey-item, .survey-question, .que, .quiz-question, .exam-question, .qz-question, fieldset, [class*="question"], [class*="survey-item"], [class*="quiz-question"], [class*="exam-question"]';
+  const SURVEY_TITLE_SELECTOR = '.question-title, .question__title, .question-head, .survey-question__title, legend, [role="heading"], [class*="question-title"], [class*="question-head"]';
 
   function loadSettings() {
     chrome.storage.sync.get(
@@ -178,12 +182,13 @@ function triggerGlow(form) {
     return String(s || '')
       .replace(/\s+/g, ' ')
       .replace(/^\d+\s*\*?\s*必填\s*/i, '')
-      .replace(/^[\s\d.、)）:：]+/, '')
+      .replace(/^\s*\d+\s*[.、．:：]\s*/, '')
+      .replace(/^[\s。，、：！？]+/, '')
       .trim().slice(0, 300);
   }
 
   function findQuestionTitle(container, control) {
-    var titleEl = container.querySelector('.question-title, .survey-question__title, .question__title, [class*="question-title"]');
+    var titleEl = container.querySelector('.question-title, .survey-question__title, .question__title, legend, [role="heading"], [class*="question-title"]');
     if (titleEl) {
       var titleText = titleEl.textContent || '';
       var seqEl = titleEl.querySelector('.question-seq, .seq, .survey-question__seq');
@@ -252,25 +257,25 @@ function triggerGlow(form) {
   }
 
   function findQuestionGroups(container) {
-    var qSel = '.question, .survey-item, .survey-question, .que, .quiz-question, .exam-question, .qz-question, [class*="question"], [class*="survey-item"], [class*="quiz-question"], [class*="exam-question"]';
-    var titleSel = '.question-title, .question__title, .question-head, .survey-question__title, legend, [class*="question-title"], [class*="question-head"]';
-    var candidates = Array.from(container.querySelectorAll(qSel)).filter(function(node) {
+    var raw = Array.from(container.querySelectorAll(SURVEY_NODE_SELECTOR));
+    if (container.matches && container.matches(SURVEY_NODE_SELECTOR)) raw.unshift(container);
+    var candidates = raw.filter(function(node) {
       return node.querySelectorAll(FIELD_SELECTOR).length >= 1;
     });
     function hasTitle(node) {
-      return !!node.querySelector(titleSel);
+      return !!node.querySelector(SURVEY_TITLE_SELECTOR);
     }
     var hasAnyTitle = candidates.some(hasTitle);
     return candidates.filter(function(node) {
       if (hasAnyTitle) {
-        // Drop option containers nested inside a titled question (e.g. .question-body).
+        // Drop option containers nested inside a titled question.
         if (!hasTitle(node)) {
           var insideTitled = candidates.some(function(other) {
             return other !== node && other.contains(node) && hasTitle(other);
           });
           if (insideTitled) return false;
         }
-        // Drop wrappers like .question-list that merely contain titled questions.
+        // Drop wrappers that merely contain titled questions.
         var containsTitled = candidates.some(function(other) {
           return other !== node && node.contains(other) && hasTitle(other);
         });
@@ -291,14 +296,11 @@ function triggerGlow(form) {
   function findSurveyContainer(input) {
     var el = input.parentElement;
     while (el && el !== document.documentElement) {
+      var groups = findQuestionGroups(el);
+      var selfIsGroup = groups.indexOf(el) !== -1;
+      if (!selfIsGroup && groups.length >= 2) return el;
       var cls = ((el.className || '') + ' ' + (el.id || '')).toLowerCase();
-      var qNodes = el.querySelectorAll('.question, .survey-item, .survey-question, .que, .quiz-question, .exam-question, .qz-question, [class*="question"], [class*="survey-item"], [class*="quiz-question"], [class*="exam-question"]');
-      var meaningful = 0;
-      for (var i = 0; i < qNodes.length; i++) {
-        if (qNodes[i].querySelectorAll(FIELD_SELECTOR).length >= 1) meaningful++;
-      }
-      if (meaningful >= 2) return el;
-      if (/(survey-page|question-list|survey-container|survey-main|questionnaire)/.test(cls) && meaningful >= 1) return el;
+      if (!selfIsGroup && groups.length >= 1 && /(survey|questionnaire|quiz|exam|question)/.test(cls)) return el;
       el = el.parentElement;
     }
     return null;
@@ -310,8 +312,7 @@ function triggerGlow(form) {
     if (/survey|questionnaire|问卷|调查|quiz|exam|答题|考试|试卷|question/.test(cls)) return true;
     var text = (form.textContent || '').slice(0, 20000).toLowerCase();
     var marker = /问卷|调查|满意度|答题|考试|试卷|questionnaire|survey|quiz|exam/i;
-    var qSel = '.question, .survey-item, .survey-question, .que, .quiz-question, .exam-question, .qz-question, fieldset, [class*="question"], [class*="survey"], [class*="quiz"], [class*="exam"]';
-    var qNodes = form.querySelectorAll(qSel);
+    var qNodes = form.querySelectorAll(SURVEY_NODE_SELECTOR);
     var meaningful = 0;
     for (var i = 0; i < qNodes.length; i++) {
       if (qNodes[i].querySelectorAll(FIELD_SELECTOR).length >= 1) meaningful++;
@@ -528,7 +529,7 @@ function triggerGlow(form) {
       if (btn.classList.contains('aff-loading')) btn.innerHTML = '<span class="aff-spinner"></span> AI 生成中...';
     }, 400);
     try {
-      const storage = await chrome.storage.sync.get(['apiEndpoint','apiKey','apiModel','aiRecommend','licenseActive']);
+      const storage = await chrome.storage.sync.get(['apiEndpoint','apiKey','apiModel','aiRecommend','licenseActive','licenseKey']);
       const localProfile = await new Promise(function(resolve) {
         chrome.storage.local.get(['profile'], function(d) { resolve(d.profile || {}); });
       });
@@ -538,9 +539,10 @@ function triggerGlow(form) {
         return;
       }
       const profile = storage.profile || {};
+      const isPro = storage.licenseActive === true || !!(storage.licenseKey && String(storage.licenseKey).trim());
       const aiRecommendOn = storage.aiRecommend === true;
-      const recommendMode = surveyMode ? false : (aiRecommendOn && (storage.licenseActive === true || getAiTotalCount() < FREE_AI_TOTAL_LIMIT));
-      if (surveyMode && storage.licenseActive !== true && getAiTotalCount() >= FREE_AI_TOTAL_LIMIT) {
+      const recommendMode = surveyMode ? false : (aiRecommendOn && (isPro || getAiTotalCount() < FREE_AI_TOTAL_LIMIT));
+      if (surveyMode && !isPro && getAiTotalCount() >= FREE_AI_TOTAL_LIMIT) {
         showToast('问卷作答次数已用完（共 ' + FREE_AI_TOTAL_LIMIT + ' 次），解锁 Pro 后可无限使用', true);
         return;
       }
@@ -554,7 +556,7 @@ function triggerGlow(form) {
         showToast('AI 未返回有效结果，请重试', true);
         return;
       }
-      if (!recommendMode && aiRecommendOn && storage.licenseActive !== true) {
+      if (!recommendMode && aiRecommendOn && !isPro) {
         const profileVals = Object.keys(profile).map(function(k) { return profile[k]; }).filter(function(v) { return v && String(v).length > 0; });
         Object.keys(result).forEach(function(k) {
           if (!profileVals.some(function(pv) { return pv === result[k]; })) delete result[k];
@@ -565,13 +567,13 @@ function triggerGlow(form) {
         }
       }
       if (previewMode) {
-        await showPreview(fields, result, form, btn, profile, surveyMode);
+        await showPreview(fields, result, form, btn, profile, surveyMode, isPro);
       } else {
         applyFill(fields, result, form);
         if (!surveyMode) autoLearnFromAI(result, profile, fields);
         incrementDailyCount();
         if (!surveyMode) attachLearningListener(form);
-        if (surveyMode && storage.licenseActive !== true) {
+        if (surveyMode && !isPro) {
           aiTotalUsage = getAiTotalCount() + 1;
           chrome.storage.sync.set({ aiTotalUsage: aiTotalUsage });
         }
@@ -761,7 +763,48 @@ function triggerGlow(form) {
     }
   }
 
-  function showPreview(fields, result, form, btn, profile, surveyMode) {
+  function makeDraggablePreview(panel) {
+    if (!panel) return;
+    var header = panel.querySelector("h3");
+    if (!header) return;
+    var dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0, rectW = 0, rectH = 0;
+    header.addEventListener("mousedown", function(e) {
+      if (e.button !== 0) return;
+      var t = e.target;
+      if (t && t.closest && t.closest("button, a, input, select, textarea, label")) return;
+      e.preventDefault();
+      var rect = panel.getBoundingClientRect();
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      rectW = rect.width;
+      rectH = rect.height;
+      panel.style.transition = "none";
+      panel.classList.add("aff-dragging");
+      function onMove(ev) {
+        if (!dragging) return;
+        var left = origLeft + (ev.clientX - startX);
+        var top = origTop + (ev.clientY - startY);
+        left = Math.max(0, Math.min(left, window.innerWidth - rectW));
+        top = Math.max(0, Math.min(top, window.innerHeight - rectH));
+        panel.style.left = left + "px";
+        panel.style.top = top + "px";
+        panel.style.transform = "none";
+      }
+      function onUp() {
+        if (!dragging) return;
+        dragging = false;
+        panel.classList.remove("aff-dragging");
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+      }
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+    });
+  }
+  function showPreview(fields, result, form, btn, profile, surveyMode, isPro) {
     return new Promise(function(resolve) {
       const overlay = document.createElement('div');
       overlay.className = 'aff-preview-overlay';
@@ -789,12 +832,13 @@ function triggerGlow(form) {
           '</div>';
       }
       overlay.innerHTML = '<div class="aff-preview">' +
-        '<h3>' + (surveyMode ? '问卷/试卷作答预览' : '预览填充内容') + '</h3>' + itemsHtml +
+        '<h3><span class="aff-drag-grip">⠿</span>' + (surveyMode ? '问卷/试卷作答预览' : '预览填充内容') + '</h3>' + itemsHtml +
         '<div class="aff-preview-actions">' +
         '<button id="aff-cancel">取消</button>' +
         '<button id="aff-confirm" class="aff-primary">确认填充</button>' +
         '</div></div>';
       document.body.appendChild(overlay);
+      makeDraggablePreview(overlay.querySelector('.aff-preview'));
       overlay.querySelector('#aff-cancel').onclick = function() {
         overlay.remove();
         resetButton(btn, surveyMode);
@@ -827,7 +871,7 @@ function triggerGlow(form) {
         if (!surveyMode) autoLearnFromAI(filtered, profile, fields);
         incrementDailyCount();
         if (!surveyMode) attachLearningListener(form);
-        if (surveyMode && licenseActive !== true) {
+        if (surveyMode && !isPro) {
           aiTotalUsage = getAiTotalCount() + 1;
           chrome.storage.sync.set({ aiTotalUsage: aiTotalUsage });
         }
