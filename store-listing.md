@@ -42,7 +42,7 @@ AI Form Filler 是一款智能浏览器扩展，能够自动识别任意网页�
 - 基础填充请求直接发送到你配置的 AI 服务商
 - AI 推荐会经作者 许可证后端服务 做额度与授权校验后转发，不存储表单内容
 - Pro 激活会记录激活码、设备标识、IP 与 Chrome 账号信息，用于防滥用与售后
-- 完整隐私政策：https://ai-form-filler-license.lucaswxl.workers.dev/privacy
+- 完整隐私政策：https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
 
 ## 版本
 

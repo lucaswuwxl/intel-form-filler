@@ -52,7 +52,7 @@ AI Form Filler - 智能填表助手
 - 基础填充直连你配置的 AI 服务商
 - AI 推荐经许可证后端校验后转发，不存储表单内容
 - Pro 激活记录激活码、设备标识、IP 与 Chrome 账号信息，用于防滥用与售后
-- 完整隐私政策见 https://ai-form-filler-license.lucaswxl.workers.dev/privacy
+- 完整隐私政策见 https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
 ```
 
 ### 单一用途说明 Single purpose
@@ -74,7 +74,7 @@ AI Form Filler - 智能填表助手
 ### 隐私政策 URL
 
 ```
-https://ai-form-filler-license.lucaswxl.workers.dev/privacy
+https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
 ```
 
 ### 数据使用声明
@@ -159,6 +159,6 @@ https://ai-form-filler-license.lucaswxl.workers.dev/privacy
    - **Verify your email（验证邮箱）**：填写 `lucaswxl@outlook.com` 并完成验证，这个邮箱会显示在扩展的联系信息中。
    - **Physical address（实体地址）**：由于扩展提供 Pro 付费功能，商店要求填写实体地址；按真实地址填写即可。
 4. 保存后回到隐私权页面，把隐私政策 URL 填为：
-   `https://ai-form-filler-license.lucaswxl.workers.dev/privacy`
+   `https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy`
 
 > 注意：隐私政策地址不能再用 CloudBase 域名，Google 访问会超时；已统一改为 Cloudflare Worker 地址（全球可访问，已验证 200）。

@@ -4,13 +4,14 @@
 //   node tools/gen_keys.js import <key> <email>  → import single key to KV
 //
 // Keys are crypto-random and not derived from emails, so they cannot be
-// predicted even if this file leaks. Set CF_API_TOKEN to auto-import into KV.
+// predicted even if this file leaks. Set ADMIN_TOKEN (or CF_API_TOKEN) to auto-import.
 
 const crypto = require("crypto");
 const fs = require("fs");
 
-const WORKER_URL = "https://ai-form-filler-license.lucaswxl.workers.dev";
-const API_TOKEN = process.env.CF_API_TOKEN || "";
+const CLOUDBASE_URL = "https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com";
+const WORKER_URL = CLOUDBASE_URL;
+const API_TOKEN = process.env.ADMIN_TOKEN || process.env.CF_API_TOKEN || "";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
