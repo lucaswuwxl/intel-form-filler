@@ -2,14 +2,14 @@
 
 ## 已完成
 
-- [x] manifest.json 版本 1.2.5，与商店填写版本一致
+- [x] manifest.json 版本 1.2.6，与商店填写版本一致
 - [x] icons 16/48/128 已就绪
 - [x] 截图 5 张：store-assets/screenshots/screenshot-1-form-detection.png ~ screenshot-5-long-text.png
 - [x] 小图 440x280：store-assets/tile-440x280.png
 - [x] 大图 920x680：store-assets/large-920x680.png
 - [x] 隐私政策 URL：https://ai-form-filler-license.lucaswxl.workers.dev/privacy（已验证可访问）
 - [x] 打包脚本：tools/package-extension.ps1
-- [x] 已生成 release/ai-form-filler-1.2.5.zip
+- [x] 已生成 release/ai-form-filler-1.2.6.zip
 - [x] zip 已检查，不含 worker/、cloudbase/、.env、wrangler.toml、store-assets/
 - [x] JS 语法检查通过（background/content/options/popup）
 - [x] 真实 Chromium 加载测试 9/9 通过（manifest/options/popup/content 按钮与点击反馈）
@@ -23,7 +23,7 @@
 - 详细描述：使用 store-description.md 的内容
 - 类别：效率工具
 - 语言：中文（简体）
-- 版本：1.2.5
+- 版本：1.2.6
 - 隐私政策 URL：https://ai-form-filler-license.lucaswxl.workers.dev/privacy
 - 数据使用：如实填写——本扩展会处理用户数据（详见隐私政策），不要选择“不收集任何数据”
 
@@ -42,7 +42,7 @@
 
 1. 注册 Chrome Web Store 开发者账号：https://chrome.google.com/webstore/devconsole
    - 一次性 5 美元，需要真实姓名/地址，通常需要国际支付方式
-2. 上传 release/ai-form-filler-1.2.5.zip
+2. 上传 release/ai-form-filler-1.2.6.zip
 3. 按上方文案填写商店详情
 4. 提交审核
 
