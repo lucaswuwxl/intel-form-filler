@@ -9,7 +9,7 @@ const CORS = {
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json", ...CORS },
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS },
   });
 }
 
@@ -714,7 +714,8 @@ $("token").addEventListener("keydown", (e) => { if (e.key === "Enter") loadOrder
 </body>
 </html>`;
 
-const ADMIN_HTML = `<!doctype html>
+const ADMIN_HTML = `<!-- admin v2 2026-08-09 -->
+<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -896,7 +897,7 @@ function showDetail(index) {
     "激活时间: " + fmt(item.activated_at),
     "UA: " + (item.ua || "-"),
   ];
-  $("detailBody").textContent = lines.join("\n");
+  $("detailBody").textContent = lines.join("\\n");
   $("detailModal").style.display = "flex";
 }
 
@@ -989,21 +990,21 @@ export default {
         return Response.redirect(env.PURCHASE_URL, 302);
       }
       if (alipayConfigured) {
-        return new Response(payPageHtml(env, url.origin), { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS } });
+        return new Response(payPageHtml(env, url.origin), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...CORS } });
       }
       return Response.redirect(env.GUMROAD_URL || "https://gumroad.com/l/qdkbsp", 302);
     }
     if (url.pathname === "/privacy") {
-      return new Response(PRIVACY_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS } });
+      return new Response(PRIVACY_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...CORS } });
     }
     if (url.pathname === "/pay/return") {
-      return new Response(PAY_RETURN_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS } });
+      return new Response(PAY_RETURN_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...CORS } });
     }
     if (url.pathname === "/admin-orders") {
-      return new Response(ADMIN_ORDERS_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS } });
+      return new Response(ADMIN_ORDERS_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...CORS } });
     }
     if (url.pathname === "/admin") {
-      return new Response(ADMIN_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", ...CORS } });
+      return new Response(ADMIN_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...CORS } });
     }
     const auth = request.headers.get("Authorization");
     const isAdmin = auth === "Bearer " + env.ADMIN_TOKEN;
