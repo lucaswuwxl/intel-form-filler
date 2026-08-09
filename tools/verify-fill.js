@@ -45,6 +45,71 @@ const PAGE2_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><
 </div>
 </body></html>`;
 
+const PAGE3_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Full Form</title></head>
+<body>
+<form id="fullForm">
+  <label for="name">Full name</label>
+  <input id="name" name="name" value="">
+  <label for="bio">Bio</label>
+  <textarea id="bio" name="bio"></textarea>
+  <fieldset>
+    <legend>Education</legend>
+    <label><input type="radio" name="edu" value="bachelor">Bachelor</label>
+    <label><input type="radio" name="edu" value="master">Master</label>
+    <label><input type="radio" name="edu" value="phd">PhD</label>
+  </fieldset>
+  <fieldset>
+    <legend>Skills</legend>
+    <label><input type="checkbox" name="skills" value="python">Python</label>
+    <label><input type="checkbox" name="skills" value="js">JavaScript</label>
+    <label><input type="checkbox" name="skills" value="go">Go</label>
+  </fieldset>
+  <label for="city">City</label>
+  <select id="city" name="city"><option value="beijing">Beijing</option><option value="chengdu">Chengdu</option></select>
+  <label for="lang">Languages</label>
+  <select id="lang" name="lang" multiple><option value="zh">Chinese</option><option value="en">English</option></select>
+  <span id="noteLabel">Note</span>
+  <div contenteditable="true" aria-labelledby="noteLabel" data-name="note"></div>
+</form>
+</body></html>`;
+
+const PAGE4_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Dynamic Form</title></head>
+<body>
+<div id="app"></div>
+<script>
+setTimeout(function() {
+  var f = document.createElement('form');
+  f.id = 'dynForm';
+  f.innerHTML = '<label for="q">Query</label><input id="q" name="q">';
+  document.getElementById('app').appendChild(f);
+}, 150);
+</script>
+</body></html>`;
+
+const PAGE5_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Plain Single Field</title></head>
+<body>
+<div id="wrap">
+  <input placeholder="Search keyword">
+</div>
+</body></html>`;
+
+function parseFields(userMessage) {
+  const block = String(userMessage || '').split('Form Fields:\n')[1] || '';
+  const fields = [];
+  block.split('\n').forEach(line => {
+    const m = /^Field (\d+): (.*)$/.exec(line.trim());
+    if (!m) return;
+    const idx = parseInt(m[1], 10);
+    const info = m[2];
+    const g = (key) => {
+      const mm = new RegExp(key + ': "([^"]*)"').exec(info);
+      return mm ? mm[1] : '';
+    };
+    fields.push({ idx, label: g('label'), type: g('type'), name: g('name') });
+  });
+  return fields;
+}
+
 (async () => {
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
@@ -58,6 +123,21 @@ const PAGE2_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><
       res.end(PAGE2_HTML);
       return;
     }
+    if (u.pathname === '/three') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE3_HTML);
+      return;
+    }
+    if (u.pathname === '/dynamic') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE4_HTML);
+      return;
+    }
+    if (u.pathname === '/plain') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE5_HTML);
+      return;
+    }
     if (u.pathname === '/mock') {
       let body = '';
       req.on('data', c => body += c);
@@ -67,9 +147,29 @@ const PAGE2_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><
           const userMsg = (parsed.messages || []).map(m => m.content || '').join('\n');
           console.log('MOCK PROMPT KEYS:', /Field \d+:/.test(userMsg) ? 'has fields' : 'NO FIELDS');
           // Deliberately return a NAMED key for the single-field page (the previous failure mode).
-          const result = userMsg.includes('Work note')
-            ? { '0': '13800138000', '1': 'test note' }
-            : { phone: '15087902089' };
+          let result;
+          if (userMsg.includes('Work note')) {
+            result = { '0': '13800138000', '1': 'test note' };
+          } else if (userMsg.includes('Query')) {
+            result = { '0': 'dynamic value' };
+          } else if (userMsg.includes('Search keyword')) {
+            result = { search: 'hello world' };
+          } else if (userMsg.includes('Full name')) {
+            result = {};
+            parseFields(userMsg).forEach(f => {
+              const label = f.label;
+              if (label === 'Full name') result[String(f.idx)] = 'Lucas Wu';
+              else if (label === 'Bio') result[String(f.idx)] = 'I like {rust} and {go}.';
+              else if (label === 'Education') result[String(f.idx)] = 'master';
+              else if (label === 'Skills') result[String(f.idx)] = 'python,go';
+              else if (label === 'City') result[String(f.idx)] = 'Chengdu';
+              else if (label === 'Languages') result[String(f.idx)] = 'zh,en';
+              else if (label === 'Note') result[String(f.idx)] = 'plaintext {note} with } brace';
+              else result[String(f.idx)] = '';
+            });
+          } else {
+            result = { phone: '15087902089' };
+          }
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ choices: [{ message: { content: '{{JSON}}' + JSON.stringify(result) + '{{/JSON}}' } }] }));
         } catch (e) {
@@ -200,6 +300,78 @@ const PAGE2_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><
       note: document.querySelector('textarea.note').value,
     }));
     ok('role=form inputs filled', filled2.phone === '13800138000' && filled2.note === 'test note', JSON.stringify(filled2));
+
+    await page.goto('http://127.0.0.1:' + port + '/three');
+    await page.waitForSelector('#fullForm', { timeout: 5000 });
+    await page.locator('#name').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    ok('AI button shown on standard form', true);
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const item3 = await page.evaluate(() => {
+      const items = document.querySelectorAll('.aff-preview-item');
+      return {
+        count: items.length,
+        labels: Array.from(items).map(x => x.querySelector('.aff-preview-label').textContent),
+        values: Array.from(items).map(x => x.querySelector('.aff-preview-value').textContent),
+      };
+    });
+    ok('standard form preview has 7 items', item3.count === 7, JSON.stringify(item3));
+    ok('radio/checkbox group labels detected', item3.labels.includes('Education') && item3.labels.includes('Skills'), JSON.stringify(item3.labels));
+    ok('long text with braces parsed', item3.values.includes('I like {rust} and {go}.'), JSON.stringify(item3.values));
+    await page.click('#aff-confirm');
+    await wait(400);
+    const filled3 = await page.evaluate(() => ({
+      name: document.querySelector('#name').value,
+      bio: document.querySelector('#bio').value,
+      edu: document.querySelector('input[name="edu"]:checked') ? document.querySelector('input[name="edu"]:checked').value : '',
+      skills: Array.from(document.querySelectorAll('input[name="skills"]:checked')).map(x => x.value),
+      city: document.querySelector('#city').value,
+      lang: Array.from(document.querySelectorAll('#lang option:checked')).map(x => x.value),
+      note: document.querySelector('[data-name="note"]').textContent,
+    }));
+    ok('standard form inputs filled',
+      filled3.name === 'Lucas Wu' &&
+      filled3.bio === 'I like {rust} and {go}.' &&
+      filled3.edu === 'master' &&
+      filled3.skills.join(',') === 'python,go' &&
+      filled3.city === 'chengdu' &&
+      filled3.lang.join(',') === 'zh,en' &&
+      filled3.note === 'plaintext {note} with } brace',
+      JSON.stringify(filled3));
+
+    await page.goto('http://127.0.0.1:' + port + '/dynamic');
+    await page.waitForSelector('#dynForm', { timeout: 5000 });
+    await wait(300);
+    await page.locator('#dynForm').hover();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    ok('AI button shown on dynamically added form', true);
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    await page.click('#aff-confirm');
+    await wait(300);
+    const dynFilled = await page.evaluate(() => document.querySelector('#q').value);
+    ok('dynamic form input filled', dynFilled === 'dynamic value', 'value=' + dynFilled);
+
+    await page.goto('http://127.0.0.1:' + port + '/plain');
+    await page.waitForSelector('input[placeholder="Search keyword"]', { timeout: 5000 });
+    await page.locator('input[placeholder="Search keyword"]').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    ok('AI button shown on plain single field', true);
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const plainItem = await page.evaluate(() => {
+      const v = document.querySelector('.aff-preview-value');
+      return v ? v.textContent : '';
+    });
+    ok('plain single field preview value shown', plainItem === 'hello world', 'value=' + plainItem);
+    await page.click('#aff-confirm');
+    await wait(300);
+    const plainFilled = await page.evaluate(() => document.querySelector('input[placeholder="Search keyword"]').value);
+    ok('plain single field input filled', plainFilled === 'hello world', 'value=' + plainFilled);
 
     const uncaught = errors.filter(e => /Uncaught|TypeError|ReferenceError|SyntaxError/.test(e));
     ok('no uncaught page errors', uncaught.length === 0, uncaught.join(' | ') || errors.join(' | ') || 'none');

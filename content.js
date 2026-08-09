@@ -12,6 +12,7 @@
   let licenseActive = false;
   let aiTotalUsage = 0;
   const FREE_AI_TOTAL_LIMIT = 10;
+  const FIELD_SELECTOR = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]';
 
   function loadSettings() {
     chrome.storage.sync.get(
@@ -42,18 +43,18 @@
 
   function extractFields(form) {
     const fields = [];
-    const inputs = form.querySelectorAll(
-      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select'
-    );
+    const inputs = form.querySelectorAll(FIELD_SELECTOR);
     inputs.forEach((el, idx) => {
+      if (el.disabled || el.readOnly) return;
       const rect = el.getBoundingClientRect();
       if (el.type !== 'radio' && el.type !== 'checkbox' && rect.width < 20 && rect.height < 20) return;
+      const isEditable = el.isContentEditable;
       const label = findLabel(el, form);
       fields.push({
         index: idx,
         tag: el.tagName.toLowerCase(),
-        type: el.type || '',
-        name: el.name || el.id || '',
+        type: isEditable ? 'contenteditable' : (el.type || ''),
+        name: el.name || el.id || el.getAttribute('data-name') || '',
         id: el.id || '',
         placeholder: el.placeholder || '',
         label: label,
@@ -83,7 +84,9 @@
     var name = el.name;
     if (!name) return '';
     var options = [];
-    form.querySelectorAll('input[type="radio"][name="' + name + '"]').forEach(function(r) {
+    Array.prototype.filter.call(form.querySelectorAll('input[type="radio"]'), function(r) {
+      return r.name === name;
+    }).forEach(function(r) {
       var label = r.labels && r.labels[0] ? r.labels[0].textContent.trim() : r.value;
       options.push(label + ':' + r.value);
     });
@@ -94,14 +97,16 @@
     var name = el.name;
     if (!name) return '';
     var options = [];
-    form.querySelectorAll('input[type="checkbox"][name="' + name + '"]').forEach(function(c) {
+    Array.prototype.filter.call(form.querySelectorAll('input[type="checkbox"]'), function(c) {
+      return c.name === name;
+    }).forEach(function(c) {
       var label = c.labels && c.labels[0] ? c.labels[0].textContent.trim() : c.value;
       options.push(label + ':' + c.value);
     });
     return options.join(', ');
   }
 function triggerGlow(form) {
-    var inputs = form.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), textarea, select');
+    var inputs = form.querySelectorAll(FIELD_SELECTOR);
     inputs.forEach(function(el, i) {
       setTimeout(function() {
         el.classList.add('aff-glow');
@@ -256,13 +261,24 @@ function triggerGlow(form) {
 
   document.querySelectorAll('form, [role="form"]').forEach(attachToForm);
 
+  var attachScheduled = false;
+  function scheduleFormAttach() {
+    if (attachScheduled) return;
+    attachScheduled = true;
+    requestAnimationFrame(function() {
+      attachScheduled = false;
+      document.querySelectorAll('form, [role="form"]').forEach(attachToForm);
+    });
+  }
+  new MutationObserver(scheduleFormAttach).observe(document.documentElement, { childList: true, subtree: true });
+
   function findFormContainer(input) {
     var el = input.parentElement;
-    var pageInputCount = document.querySelectorAll('input:not([type="hidden"]), textarea, select').length;
+    var pageInputCount = document.querySelectorAll(FIELD_SELECTOR).length;
     while (el && el !== document.body && el !== document.documentElement) {
-      var count = el.querySelectorAll('input:not([type="hidden"]), textarea, select').length;
+      var count = el.querySelectorAll(FIELD_SELECTOR).length;
       if (count >= 2) return el;
-      if (count === 1 && pageInputCount === 1 && /field|input|login|sign|form|register|auth|account|modal|phone|mobile/.test((el.className || '').toString().toLowerCase())) return el;
+      if (count === 1 && pageInputCount === 1) return el;
       var cls = (el.className || '').toString().toLowerCase();
       if (/login|sign|form|register|auth|account|modal/.test(cls) && count >= 1) return el;
       el = el.parentElement;
@@ -273,7 +289,7 @@ function triggerGlow(form) {
   document.addEventListener('focusin', function(e) {
     if (!isEnabled) return;
     if (activeForm && activeForm.contains(e.target)) return;
-    var input = e.target.closest('input, textarea, select');
+    var input = e.target.closest('input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]');
     if (!input) return;
     var t = input.type;
     if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'reset') return;
@@ -447,12 +463,10 @@ function triggerGlow(form) {
   }
 
   function applyFill(fields, result, form) {
-    const allInputs = form.querySelectorAll(
-      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select'
-    );
+    const allInputs = form.querySelectorAll(FIELD_SELECTOR);
     const inputArr = Array.from(allInputs).filter(function(el) {
       const rect = el.getBoundingClientRect();
-      return (el.type === 'radio' || el.type === 'checkbox') || rect.width >= 20 || rect.height >= 20;
+      return el.isContentEditable || el.type === 'radio' || el.type === 'checkbox' || rect.width >= 20 || rect.height >= 20;
     });
     const nativeInputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     const nativeTextareaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
@@ -472,13 +486,23 @@ function triggerGlow(form) {
       console.log('[AIFF] filling field', idx, 'name:', field.name, 'value:', (typeof value === 'string' ? value.slice(0,50) : String(value).slice(0,50)));
       if (!el) continue;
       if (el.tagName === 'SELECT') {
-        el.value = value;
-        if (el.value !== value) {
-          var opts = el.options;
-          for (var oi = 0; oi < opts.length; oi++) {
-            if (opts[oi].text.trim() === value || opts[oi].textContent.trim() === value) {
-              el.value = opts[oi].value;
-              break;
+        if (el.multiple) {
+          var multiVals = Array.isArray(value) ? value : String(value).split(',');
+          for (var oi = 0; oi < el.options.length; oi++) {
+            el.options[oi].selected = multiVals.some(function(v) {
+              var t = String(v).trim();
+              return el.options[oi].value === t || (el.options[oi].text || '').trim() === t;
+            });
+          }
+        } else {
+          el.value = value;
+          if (el.value !== value) {
+            var opts = el.options;
+            for (var oi2 = 0; oi2 < opts.length; oi2++) {
+              if (opts[oi2].text.trim() === value || opts[oi2].textContent.trim() === value) {
+                el.value = opts[oi2].value;
+                break;
+              }
             }
           }
         }
@@ -488,9 +512,12 @@ function triggerGlow(form) {
         // Find the radio with matching value
         if (el.value === value) el.checked = true;
         else {
-          var radios = form.querySelectorAll('input[type="radio"][name="' + field.name + '"]');
+          var radios = Array.prototype.filter.call(form.querySelectorAll('input[type="radio"]'), function(r) {
+            return r.name === field.name;
+          });
           for (var ri = 0; ri < radios.length; ri++) {
-            if (radios[ri].value === value || radios[ri].labels[0]?.textContent?.trim() === value) {
+            var radioLabel = radios[ri].labels && radios[ri].labels[0] ? radios[ri].labels[0].textContent.trim() : '';
+            if (radios[ri].value === value || radioLabel === value) {
               radios[ri].checked = true;
               el = radios[ri];
               break;
@@ -500,13 +527,18 @@ function triggerGlow(form) {
       } else if (el.type === 'checkbox') {
         // Handle comma-separated values for multi-select checkboxes
         var vals = Array.isArray(value) ? value : String(value).split(',');
-        var cbs = form.querySelectorAll('input[type="checkbox"][name="' + field.name + '"]');
+        var cbs = Array.prototype.filter.call(form.querySelectorAll('input[type="checkbox"]'), function(c) {
+          return c.name === field.name;
+        });
         for (var vi = 0; vi < vals.length; vi++) {
           var v = vals[vi].trim();
           for (var cbi = 0; cbi < cbs.length; cbi++) {
-            if (cbs[cbi].value === v) { cbs[cbi].checked = true; break; }
+            var cbLabel = cbs[cbi].labels && cbs[cbi].labels[0] ? cbs[cbi].labels[0].textContent.trim() : '';
+            if (cbs[cbi].value === v || cbLabel === v) { cbs[cbi].checked = true; break; }
           }
         }
+      } else if (el.isContentEditable) {
+        el.textContent = value;
       } else {
         nativeInputSetter.call(el, value);
       }

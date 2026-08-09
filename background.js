@@ -258,18 +258,34 @@ async function handleCallAI(msg) {
   let content = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content || "";
   console.log('[AIFF] Raw (' + content.length + ' chars):', content.slice(0, 400));
 
-  // Strip markers and markdown, then find JSON by balanced braces
-  var clean = content.replace(/\{\{JSON\}?\}?/gi, '').replace(/\{\{\/JSON\}?\}?/gi, '').replace(/```json\s*/gi, '').replace(/```/g, '').trim();
-  var jsonStr = null;
-  var s = clean.indexOf('{');
-  if (s >= 0) {
-    var d = 0;
-    for (var i = s; i < clean.length; i++) {
-      if (clean[i] === '{') d++;
-      if (clean[i] === '}') d--;
-      if (d === 0) { jsonStr = clean.slice(s, i + 1); break; }
+  // Strip markers and markdown, then find JSON while respecting quoted strings.
+  function extractJsonObject(text) {
+    var start = text.indexOf('{');
+    while (start >= 0) {
+      var depth = 0, inStr = false, escaped = false;
+      for (var i = start; i < text.length; i++) {
+        var c = text[i];
+        if (inStr) {
+          if (escaped) escaped = false;
+          else if (c === '\\') escaped = true;
+          else if (c === '"') inStr = false;
+          continue;
+        }
+        if (c === '"') inStr = true;
+        else if (c === '{') depth++;
+        else if (c === '}') { depth--; if (depth === 0) return text.slice(start, i + 1); }
+      }
+      start = text.indexOf('{', start + 1);
     }
+    return null;
   }
+  var clean = content
+    .replace(/\{\{\s*JSON\s*\}?\}?/gi, '')
+    .replace(/\{\{\s*\/JSON\s*\}?\}?/gi, '')
+    .replace(/```json\s*/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  var jsonStr = extractJsonObject(clean);
 
   if (!jsonStr) {
     console.error('[AIFF] No JSON in:', content.slice(0, 400));
