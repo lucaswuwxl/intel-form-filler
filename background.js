@@ -194,7 +194,22 @@ async function handleCallAI(msg) {
     }
     return data.result;
   }
+  const surveyMode = msg.surveyMode === true;
   const fieldDescriptions = msg.fields.map((f, i) => {
+    if (surveyMode) {
+      const q = f.questionText || f.question || f.label || ('Question ' + i);
+      const parts = ['Question ' + i + ': "' + q + '"'];
+      const typeLabel = f.type === 'radio' ? 'single-choice'
+        : f.type === 'checkbox' ? 'multiple-choice'
+        : f.type === 'textarea' ? 'fill-in'
+        : f.type === 'select' ? 'dropdown'
+        : (f.type || 'unknown');
+      parts.push('type: ' + typeLabel);
+      if (f.radioOptions) parts.push('options: [' + f.radioOptions + ']');
+      else if (f.checkboxOptions) parts.push('options: [' + f.checkboxOptions + ']');
+      else if (f.options) parts.push('options: [' + f.options + ']');
+      return parts.join('\n  ');
+    }
     const parts = [];
     if (f.label) parts.push('label: "' + f.label + '"');
     if (f.type) parts.push('type: "' + f.type + '"');
@@ -216,13 +231,17 @@ async function handleCallAI(msg) {
     ? profileEntries.map(e => '- ' + e[0] + ': ' + e[1]).join('\n')
     : '(未设置个人信息)';
 
-  const systemPrompt = (msg.aiRecommend
-    ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.'
-    : 'You are a form-filling assistant. Match profile data to form fields by label or name. If a matching profile entry exists, use it. All values must be strings. If not, leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.');
+  const systemPrompt = surveyMode
+    ? 'You are answering a survey or exam on behalf of the user. Use the user profile only when it is relevant and safe. For single-choice questions return exactly one option label. For multiple-choice return comma-separated option labels. For fill-in or dropdown questions return a concise natural answer or one option label. For rating questions return the option label. All values must be strings. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric question index from the Survey Questions list (Question 0 -> key "0", Question 1 -> key "1", etc.). Never use question text or option text as JSON keys.'
+    : (msg.aiRecommend
+      ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.'
+      : 'You are a form-filling assistant. Match profile data to form fields by label or name. If a matching profile entry exists, use it. All values must be strings. If not, leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.');
 
   console.log('[AIFF] Fields sent to AI:', fieldDescriptions.slice(0, 500));
   console.log('[AIFF] Fields sent to AI (' + msg.fields.length + '):', fieldDescriptions.slice(0, 800));
-  const userMessage = 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
+  const userMessage = surveyMode
+    ? 'User Profile:\n' + profileStr + '\n\nSurvey/Exam Questions:\n' + fieldDescriptions + '\n\nAnswer every question. Wrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:'
+    : 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
 
   let response;
   try {

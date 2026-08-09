@@ -93,6 +93,50 @@ const PAGE5_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><
 </div>
 </body></html>`;
 
+const PAGE6_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>满意度问卷</title></head>
+<body>
+<form id="surveyForm" class="survey-form">
+  <div class="survey-header"><h1>产品满意度问卷</h1></div>
+  <div class="survey-item">
+    <div class="question-title">1. 您对整体产品是否满意？</div>
+    <label><input type="radio" name="q1" value="very_satisfied">非常满意</label>
+    <label><input type="radio" name="q1" value="satisfied">满意</label>
+    <label><input type="radio" name="q1" value="neutral">一般</label>
+  </div>
+  <div class="survey-item">
+    <div class="question-title">2. 您最常使用哪些功能？（多选）</div>
+    <label><input type="checkbox" name="q2" value="fill">智能填充</label>
+    <label><input type="checkbox" name="q2" value="profile">档案管理</label>
+    <label><input type="checkbox" name="q2" value="shortcut">快捷键</label>
+  </div>
+  <div class="survey-item">
+    <div class="question-title">3. 您希望新增什么功能？</div>
+    <textarea name="q3"></textarea>
+  </div>
+  <div class="survey-item">
+    <div class="question-title">4. 您的使用频率？</div>
+    <select name="q4"><option value="daily">每天</option><option value="weekly">每周</option><option value="monthly">每月</option></select>
+  </div>
+</form>
+</body></html>`;
+
+const PAGE7_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>期中试卷</title></head>
+<body>
+<form id="examForm" class="exam-paper">
+  <div class="exam-title">软件工程期中试卷</div>
+  <div class="exam-question">
+    <div class="question-title">1. 请选择 1+1 的结果？</div>
+    <label><input type="radio" name="e1" value="a">2</label>
+    <label><input type="radio" name="e1" value="b">3</label>
+    <label><input type="radio" name="e1" value="c">4</label>
+  </div>
+  <div class="exam-question">
+    <div class="question-title">2. 请简述 Rust 的主要优势</div>
+    <textarea name="e2"></textarea>
+  </div>
+</form>
+</body></html>`;
+
 function parseFields(userMessage) {
   const block = String(userMessage || '').split('Form Fields:\n')[1] || '';
   const fields = [];
@@ -108,6 +152,16 @@ function parseFields(userMessage) {
     fields.push({ idx, label: g('label'), type: g('type'), name: g('name') });
   });
   return fields;
+}
+
+function parseSurveyQuestions(userMessage) {
+  const block = String(userMessage || '').split('Survey/Exam Questions:\n')[1] || '';
+  const questions = [];
+  block.split('\n').forEach(line => {
+    const m = /^Question (\d+): "([^"]*)"/.exec(line.trim());
+    if (m) questions.push({ idx: parseInt(m[1], 10), text: m[2] });
+  });
+  return questions;
 }
 
 (async () => {
@@ -138,6 +192,16 @@ function parseFields(userMessage) {
       res.end(PAGE5_HTML);
       return;
     }
+    if (u.pathname === '/survey') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE6_HTML);
+      return;
+    }
+    if (u.pathname === '/exam') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE7_HTML);
+      return;
+    }
     if (u.pathname === '/mock') {
       let body = '';
       req.on('data', c => body += c);
@@ -148,7 +212,18 @@ function parseFields(userMessage) {
           console.log('MOCK PROMPT KEYS:', /Field \d+:/.test(userMsg) ? 'has fields' : 'NO FIELDS');
           // Deliberately return a NAMED key for the single-field page (the previous failure mode).
           let result;
-          if (userMsg.includes('Work note')) {
+          if (userMsg.includes('Survey/Exam Questions')) {
+            result = {};
+            parseSurveyQuestions(userMsg).forEach(q => {
+              if (q.text.indexOf('1+1') >= 0) result[String(q.idx)] = '2';
+              else if (q.text.indexOf('Rust') >= 0) result[String(q.idx)] = 'Rust 的优势是内存安全与高性能并发。';
+              else if (q.text.indexOf('整体产品') >= 0) result[String(q.idx)] = '满意';
+              else if (q.text.indexOf('多选') >= 0) result[String(q.idx)] = '智能填充,快捷键';
+              else if (q.text.indexOf('新增什么功能') >= 0) result[String(q.idx)] = '希望增加团队协作与批量导出功能。';
+              else if (q.text.indexOf('使用频率') >= 0) result[String(q.idx)] = '每周';
+              else result[String(q.idx)] = '';
+            });
+          } else if (userMsg.includes('Work note')) {
             result = { '0': '13800138000', '1': 'test note' };
           } else if (userMsg.includes('Query')) {
             result = { '0': 'dynamic value' };
@@ -372,6 +447,64 @@ function parseFields(userMessage) {
     await wait(300);
     const plainFilled = await page.evaluate(() => document.querySelector('input[placeholder="Search keyword"]').value);
     ok('plain single field input filled', plainFilled === 'hello world', 'value=' + plainFilled);
+
+    await page.goto('http://127.0.0.1:' + port + '/survey');
+    await page.waitForSelector('#surveyForm', { timeout: 5000 });
+    await page.locator('#surveyForm').hover();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    const surveyBtnText = await page.locator('.aff-btn').textContent();
+    ok('survey page shows questionnaire button', surveyBtnText.indexOf('问卷答题') >= 0, 'text=' + surveyBtnText.trim());
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const surveyPreview = await page.evaluate(() => {
+      const items = document.querySelectorAll('.aff-preview-item');
+      return {
+        count: items.length,
+        title: document.querySelector('.aff-preview h3').textContent,
+        labels: Array.from(items).map(x => x.querySelector('.aff-preview-label').textContent),
+        values: Array.from(items).map(x => x.querySelector('.aff-preview-value').textContent),
+      };
+    });
+    ok('survey preview has 4 answers', surveyPreview.count === 4, JSON.stringify(surveyPreview));
+    ok('survey preview uses question text', surveyPreview.labels[0].indexOf('整体产品') >= 0 && surveyPreview.labels[3].indexOf('使用频率') >= 0, JSON.stringify(surveyPreview.labels));
+    ok('survey preview shows AI answers', surveyPreview.values.includes('满意') && surveyPreview.values.includes('智能填充,快捷键'), JSON.stringify(surveyPreview.values));
+    await page.click('#aff-confirm');
+    await wait(400);
+    const surveyFilled = await page.evaluate(() => ({
+      q1: document.querySelector('input[name="q1"]:checked') ? document.querySelector('input[name="q1"]:checked').value : '',
+      q2: Array.from(document.querySelectorAll('input[name="q2"]:checked')).map(x => x.value),
+      q3: document.querySelector('textarea[name="q3"]').value,
+      q4: document.querySelector('select[name="q4"]').value,
+    }));
+    ok('survey answers filled',
+      surveyFilled.q1 === 'satisfied' &&
+      surveyFilled.q2.join(',') === 'fill,shortcut' &&
+      surveyFilled.q3.indexOf('协作') >= 0 &&
+      surveyFilled.q4 === 'weekly',
+      JSON.stringify(surveyFilled));
+
+    await page.goto('http://127.0.0.1:' + port + '/exam');
+    await page.waitForSelector('#examForm', { timeout: 5000 });
+    await page.locator('#examForm').hover();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const examPreview = await page.evaluate(() => ({
+      count: document.querySelectorAll('.aff-preview-item').length,
+      labels: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.textContent),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    ok('exam page preview has 2 answers', examPreview.count === 2, JSON.stringify(examPreview));
+    ok('exam answers use question text', examPreview.labels[0].indexOf('1+1') >= 0 && examPreview.labels[1].indexOf('Rust') >= 0, JSON.stringify(examPreview.labels));
+    await page.click('#aff-confirm');
+    await wait(400);
+    const examFilled = await page.evaluate(() => ({
+      e1: document.querySelector('input[name="e1"]:checked') ? document.querySelector('input[name="e1"]:checked').value : '',
+      e2: document.querySelector('textarea[name="e2"]').value,
+    }));
+    ok('exam answers filled', examFilled.e1 === 'a' && examFilled.e2.indexOf('内存安全') >= 0, JSON.stringify(examFilled));
 
     const uncaught = errors.filter(e => /Uncaught|TypeError|ReferenceError|SyntaxError/.test(e));
     ok('no uncaught page errors', uncaught.length === 0, uncaught.join(' | ') || errors.join(' | ') || 'none');

@@ -174,6 +174,99 @@ function triggerGlow(form) {
     return '';
   }
 
+  function cleanQuestionText(s) {
+    return String(s || '').replace(/\s+/g, ' ').replace(/^[\s\d.、)）:：]+/, '').trim().slice(0, 300);
+  }
+
+  function findQuestionTitle(container, control) {
+    var children = Array.from(container.children || []);
+    var parts = [];
+    for (var i = 0; i < children.length; i++) {
+      var child = children[i];
+      if (child === control || child.contains(control)) break;
+      if (child.querySelectorAll(FIELD_SELECTOR).length) break;
+      var cls = ((child.className || '') + ' ' + (child.id || '')).toLowerCase();
+      if (/(option|choice|answer-item|radio|checkbox|select|input)/.test(cls)) continue;
+      var text = cleanQuestionText(child.textContent);
+      if (text) parts.push(text);
+      if (parts.length >= 2) break;
+    }
+    if (parts.length) return parts.join(' ').trim();
+    var legend = container.querySelector(':scope > legend');
+    if (legend) return cleanQuestionText(legend.textContent);
+    return '';
+  }
+
+  function findQuestionInfo(control, form) {
+    var el = control.parentElement;
+    var depth = 0;
+    while (el && el !== form && el !== document.body && el !== document.documentElement && depth < 10) {
+      var tag = (el.tagName || '').toLowerCase();
+      var cls = ((el.className || '') + ' ' + (el.id || '')).toLowerCase();
+      if (tag === 'fieldset') {
+        var text = findQuestionTitle(el, control);
+        return { container: el, text: text };
+      }
+      if (/(question|survey|quiz|exam|que|test)/.test(cls) && el.querySelectorAll(FIELD_SELECTOR).length >= 1) {
+        return { container: el, text: findQuestionTitle(el, control) };
+      }
+      el = el.parentElement;
+      depth++;
+    }
+    return null;
+  }
+
+  function looksLikeSurvey(form) {
+    if (!form) return false;
+    var cls = ((form.className || '') + ' ' + (form.id || '')).toLowerCase();
+    if (/survey|questionnaire|问卷|调查|quiz|exam|答题|考试|试卷/.test(cls)) return true;
+    var text = (form.textContent || '').slice(0, 20000).toLowerCase();
+    var marker = /问卷|调查|满意度|答题|考试|试卷|questionnaire|survey|quiz|exam/i;
+    var qSel = '.question, .survey-item, .survey-question, .que, .quiz-question, .exam-question, .qz-question, fieldset, [class*="question"], [class*="survey"], [class*="quiz"], [class*="exam"]';
+    var qNodes = form.querySelectorAll(qSel);
+    var meaningful = 0;
+    for (var i = 0; i < qNodes.length; i++) {
+      if (qNodes[i].querySelectorAll(FIELD_SELECTOR).length >= 1) meaningful++;
+    }
+    var radioNames = new Set();
+    form.querySelectorAll('input[type="radio"]').forEach(function(r) { if (r.name) radioNames.add(r.name); });
+    return (marker.test(text) && meaningful >= 1) || (meaningful >= 2 && (radioNames.size >= 2 || marker.test(text)));
+  }
+
+  function extractSurveyFields(form) {
+    var base = extractFields(form);
+    if (!base.length) return base;
+    var allControls = Array.from(form.querySelectorAll(FIELD_SELECTOR));
+    var qMap = new Map();
+    var qId = 0;
+    return base.map(function(f) {
+      var control = allControls[f.index];
+      var info = control ? findQuestionInfo(control, form) : null;
+      var question = (info && info.text) || f.label || f.placeholder || f.name || '';
+      var id;
+      if (info && info.container) {
+        if (!qMap.has(info.container)) qMap.set(info.container, qId++);
+        id = qMap.get(info.container);
+      } else {
+        id = 'f' + f.index;
+      }
+      return Object.assign({}, f, {
+        surveyMode: true,
+        question: question,
+        questionText: question,
+        questionId: id,
+      });
+    });
+  }
+
+  function resetButton(btn, surveyMode) {
+    if (!btn) return;
+    btn.classList.remove('aff-loading');
+    btn.innerHTML = surveyMode
+      ? '<span class="aff-icon">\u270d</span> \u95ee\u5377\u7b54\u9898'
+      : '<span class="aff-icon">\u2728</span> AI \u586b\u5145';
+  }
+
   function createButton(form) {
     const btn = document.createElement('div');
     btn.className = 'aff-btn';
@@ -209,9 +302,15 @@ function triggerGlow(form) {
     clearTimeout(hideTimer);
     if (currentBtn) { currentBtn.remove(); currentBtn = null; }
     ensureListeners(form);
-    const fields = extractFields(form);
+    const surveyMode = looksLikeSurvey(form);
+    const fields = surveyMode ? extractSurveyFields(form) : extractFields(form);
     if (fields.length === 0) return;
     currentBtn = createButton(form);
+    if (surveyMode) {
+      currentBtn.setAttribute('data-survey', '1');
+      currentBtn.innerHTML = '<span class="aff-icon">\u270d</span> \u95ee\u5377\u7b54\u9898';
+      currentBtn.title = 'AI \u667a\u80fd\u4f5c\u7b54\u6b64\u95ee\u5377/\u8bd5\u5377';
+    }
     activeForm = form;
     triggerGlow(form);
     currentBtn.classList.add('aff-visible');
@@ -317,8 +416,8 @@ function triggerGlow(form) {
 
   // ===== AI Fill Logic =====
   async function handleFill(form, btn) {
-    
-    const fields = extractFields(form);
+    const surveyMode = btn && btn.getAttribute('data-survey') === '1';
+    const fields = surveyMode ? extractSurveyFields(form) : extractFields(form);
     if (fields.length === 0) {
       showToast('未检测到可填充的表单字段', true);
       return;
@@ -340,12 +439,16 @@ function triggerGlow(form) {
       }
       const profile = storage.profile || {};
       const aiRecommendOn = storage.aiRecommend === true;
-      const recommendMode = aiRecommendOn && (storage.licenseActive === true || getAiTotalCount() < FREE_AI_TOTAL_LIMIT);
+      const recommendMode = surveyMode ? false : (aiRecommendOn && (storage.licenseActive === true || getAiTotalCount() < FREE_AI_TOTAL_LIMIT));
+      if (surveyMode && storage.licenseActive !== true && getAiTotalCount() >= FREE_AI_TOTAL_LIMIT) {
+        showToast('问卷作答次数已用完（共 ' + FREE_AI_TOTAL_LIMIT + ' 次），解锁 Pro 后可无限使用', true);
+        return;
+      }
       if (aiRecommendOn && !recommendMode) {
         showToast('AI 推荐次数已用完（共 ' + FREE_AI_TOTAL_LIMIT + ' 次），已切换为档案匹配填充，解锁 Pro 后可无限推荐', false);
       }
       console.log('[AIFF] Profile sent to AI:', JSON.stringify(profile));
-      const rawResult = await callAI(storage, fields, profile, recommendMode);
+      const rawResult = await callAI(storage, fields, profile, recommendMode, surveyMode);
       const result = normalizeResultKeys(fields, rawResult);
       if (!result || Object.keys(result).length === 0) {
         showToast('AI 未返回有效结果，请重试', true);
@@ -362,12 +465,16 @@ function triggerGlow(form) {
         }
       }
       if (previewMode) {
-        await showPreview(fields, result, form, btn, profile);
+        await showPreview(fields, result, form, btn, profile, surveyMode);
       } else {
         applyFill(fields, result, form);
-        autoLearnFromAI(result, profile, fields);
+        if (!surveyMode) autoLearnFromAI(result, profile, fields);
         incrementDailyCount();
-      attachLearningListener(form);
+        if (!surveyMode) attachLearningListener(form);
+        if (surveyMode && storage.licenseActive !== true) {
+          aiTotalUsage = getAiTotalCount() + 1;
+          chrome.storage.sync.set({ aiTotalUsage: aiTotalUsage });
+        }
         showToast('已填充 ' + Object.keys(result).length + ' 个字段');
       }
     } catch (err) {
@@ -375,12 +482,11 @@ function triggerGlow(form) {
       showToast('填充失败: ' + (err.message || '未知错误'), true);
     } finally {
       clearTimeout(loadingStage);
-      btn.classList.remove('aff-loading');
-      btn.innerHTML = '<span class="aff-icon">\u2728</span> AI \u586b\u5145';
+      resetButton(btn, surveyMode);
     }
   }
 
-  async function callAI(storage, fields, profile, recommendMode) {
+  async function callAI(storage, fields, profile, recommendMode, surveyMode) {
     return new Promise(function(resolve, reject) {
       function doSend() {
         chrome.runtime.sendMessage({
@@ -391,6 +497,7 @@ function triggerGlow(form) {
           apiModel: storage.apiModel,
           fields: fields,
           profile: profile,
+          surveyMode: surveyMode === true,
         }, function(response) {
           var err = chrome.runtime.lastError;
           if (err) {
@@ -550,7 +657,7 @@ function triggerGlow(form) {
     }
   }
 
-  function showPreview(fields, result, form, btn, profile) {
+  function showPreview(fields, result, form, btn, profile, surveyMode) {
     return new Promise(function(resolve) {
       const overlay = document.createElement('div');
       overlay.className = 'aff-preview-overlay';
@@ -566,7 +673,7 @@ function triggerGlow(form) {
         var field = findFieldByKey(fields, idxStr);
         if (!field) continue;
         const idx = fields.indexOf(field);
-        const label = field.label || field.placeholder || field.name || '字段 ' + idx;
+        const label = field.questionText || field.label || field.placeholder || field.name || '字段 ' + idx;
         var val = result[idxStr];
         if (!val) continue;
         itemsHtml += '<div class="aff-preview-item">' +
@@ -578,7 +685,7 @@ function triggerGlow(form) {
           '</div>';
       }
       overlay.innerHTML = '<div class="aff-preview">' +
-        '<h3>预览填充内容</h3>' + itemsHtml +
+        '<h3>' + (surveyMode ? '问卷/试卷作答预览' : '预览填充内容') + '</h3>' + itemsHtml +
         '<div class="aff-preview-actions">' +
         '<button id="aff-cancel">取消</button>' +
         '<button id="aff-confirm" class="aff-primary">确认填充</button>' +
@@ -586,8 +693,7 @@ function triggerGlow(form) {
       document.body.appendChild(overlay);
       overlay.querySelector('#aff-cancel').onclick = function() {
         overlay.remove();
-        btn.classList.remove('aff-loading');
-        btn.innerHTML = '<span class="aff-icon">✨</span> AI 填充';
+        resetButton(btn, surveyMode);
         resolve(false);
       };
       overlay.querySelectorAll('.aff-copy-btn').forEach(function(btn) {
@@ -614,11 +720,15 @@ function triggerGlow(form) {
           }
         });
         applyFill(fields, filtered, form);
-        autoLearnFromAI(filtered, profile, fields);
+        if (!surveyMode) autoLearnFromAI(filtered, profile, fields);
         incrementDailyCount();
-      attachLearningListener(form);
+        if (!surveyMode) attachLearningListener(form);
+        if (surveyMode && licenseActive !== true) {
+          aiTotalUsage = getAiTotalCount() + 1;
+          chrome.storage.sync.set({ aiTotalUsage: aiTotalUsage });
+        }
         var cnt = Object.keys(filtered).length;
-        showToast('已填充 ' + cnt + ' 个字段');
+        showToast(surveyMode ? ('已生成 ' + cnt + ' 个作答') : ('已填充 ' + cnt + ' 个字段'));
         resolve(true);
       };
       // click-to-close removed
@@ -682,6 +792,7 @@ function triggerGlow(form) {
 
   function autoLearnFromAI(result, profile, fields) {
     if (!learningMode || !profile) return;
+    if (fields && fields[0] && fields[0].surveyMode) return;
     if (!licenseActive && getAiTotalCount() >= FREE_AI_TOTAL_LIMIT) return;
     var learned = 0;
     var profileVals = Object.values(profile).filter(function(v) { return v && v.length > 0; });
