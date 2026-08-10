@@ -11,8 +11,10 @@
 - **自定义字段** — 除预设的 8 个常用字段外，可动态添加任意键值对（GitHub、身份证号等）
 - **快捷键** — `Ctrl+Shift+X` 一键填充当前表单（可在 `chrome://extensions/shortcuts` 自定义）
 - **多模型兼容** — 支持所有 OpenAI 兼容 API
+- **服务商配置记忆** — 切换 DeepSeek / OpenAI / 自定义 API 时分别保留 endpoint、模型和 Key 草稿，DeepSeek 默认模型为 `deepseek-v4-flash`
 - **下拉框智能匹配** — 对于 select 控件，自动按文本或值匹配选项
 - **问卷/试卷智能作答** — 自动识别问卷、调查、试卷页面，按题提取题目和选项，AI 生成答案后预览并回填
+- **生成等待提示** — AI 生成期间显示页面级等待状态，结果返回后自动切换到预览
 
 ## 安装
 
@@ -34,7 +36,7 @@
 |--------|------|------|
 | API 地址 | OpenAI 兼容端点；可填完整 `chat/completions`，也可填常见 base URL | `https://api.deepseek.com/chat/completions` / `https://relay.example.com/v1` |
 | API Key | 你的 API 密钥 | `sk-...` |
-| 模型名称 | LLM 模型 | `deepseek-chat` / `qwen-plus` / `gpt-4o-mini` |
+| 模型名称 | LLM 模型 | `deepseek-v4-flash` / `qwen-plus` / `gpt-4o-mini` |
 | 个人信息 | 姓名、邮箱、手机等 | 填写后 AI 自动匹配 |
 | 自定义字段 | 任意键值对 | `GitHub → https://github.com/xxx` |
 
@@ -42,7 +44,7 @@
 
 | 平台 | API 地址 | 推荐模型 |
 |------|---------|---------|
-| DeepSeek | `https://api.deepseek.com/chat/completions` | `deepseek-chat` |
+| DeepSeek | `https://api.deepseek.com/chat/completions` | `deepseek-v4-flash` |
 | OpenAI | `https://api.openai.com/v1/chat/completions` | `gpt-4o-mini` |
 | 阿里百炼 | `https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions` | `qwen-plus` |
 | Ollama (本地) | `http://localhost:11434/v1/chat/completions` | `qwen2.5:7b` |
@@ -84,8 +86,9 @@
 1. 配置好 API Key 和个人信息
 2. 浏览任意网页，鼠标悬停在表单上
 3. 点击表单右侧出现的 `✨ AI 填充` 按钮
-4. 预览填充结果（`档案` = 匹配预设信息，`AI推荐` = 智能生成）
-5. 确认 → 完成
+4. 等待 AI 识别字段并生成结果；页面会显示等待提示
+5. 预览填充结果（`档案` = 匹配预设信息，`AI推荐` = 智能生成）
+6. 确认 → 完成
 
 或直接按 `Ctrl+Shift+X` 快捷键触发。
 
@@ -158,9 +161,10 @@ ai-form-filler/
 
 ## 隐私
 
-- **不收集任何数据** — 无后端服务器，无分析追踪
+- **不做分析追踪** — 不采集网页浏览记录或表单提交结果
 - **API Key 仅存本地** — `chrome.storage.local`，不会通过 Chrome 同步
-- **请求直达 LLM** — 不经过任何中间服务器
+- **自定义 API 模型请求直连** — 选择自定义 API 时，扩展后台直接请求你的模型端点，不经过 CloudBase 推荐代理
+- **CloudBase 处理授权与额度** — Pro 激活、用量状态、内置 provider 的 AI 推荐代理、自定义 API 的 Pro 权益校验会请求 CloudBase；自定义 API 权益确认在同一浏览器会话内缓存，权益接口不接收 API Key、表单字段或模型返回内容
 
 ## License
 

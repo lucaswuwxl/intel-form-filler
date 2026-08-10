@@ -31,14 +31,111 @@ document.addEventListener('DOMContentLoaded', () => {
     custom:   { url: '', model: '' },
   };
 
-  ap.addEventListener('change', () => {
-    const p = PROVIDERS[ap.value];
-    document.getElementById('customUrlField').style.display = ap.value === 'custom' ? '' : 'none';
-    if (ap.value !== 'custom') {
-      ae.value = p.url;
-      am.value = p.model;
+  let currentProvider = '';
+  let providerConfigs = {};
+  let apiConfigTimer = null;
+
+  function providerDefaults(provider) {
+    return PROVIDERS[provider] || PROVIDERS.deepseek;
+  }
+
+  function sameProviderEndpoint(a, b) {
+    if (!a || !b) return false;
+    return normalizeChatCompletionsEndpoint(a).replace(/\/+$/, '').toLowerCase() ===
+      normalizeChatCompletionsEndpoint(b).replace(/\/+$/, '').toLowerCase();
+  }
+
+  function providerByDefaultEndpoint(endpoint) {
+    if (!endpoint) return '';
+    return Object.keys(PROVIDERS).find(function(provider) {
+      return provider !== 'custom' && sameProviderEndpoint(endpoint, PROVIDERS[provider].url);
+    }) || '';
+  }
+
+  function providerByDefaultModel(model) {
+    const normalized = String(model || '').trim().toLowerCase();
+    if (!normalized) return '';
+    return Object.keys(PROVIDERS).find(function(provider) {
+      return provider !== 'custom' && normalized === String(PROVIDERS[provider].model || '').toLowerCase();
+    }) || '';
+  }
+
+  function inferProviderFromConfig(endpoint, model) {
+    return providerByDefaultEndpoint(endpoint) || providerByDefaultModel(model) || '';
+  }
+
+  function sanitizeProviderConfig(provider, cfg) {
+    const defaultsForProvider = providerDefaults(provider);
+    const raw = cfg || {};
+    let endpoint = raw.apiEndpoint || raw.endpoint || '';
+    let model = raw.apiModel || raw.model || '';
+    if (provider !== 'custom') {
+      const endpointProvider = providerByDefaultEndpoint(endpoint);
+      const modelProvider = providerByDefaultModel(model);
+      if (!endpoint || (endpointProvider && endpointProvider !== provider)) {
+        endpoint = defaultsForProvider.url || '';
+      }
+      if (!model || (modelProvider && modelProvider !== provider)) {
+        model = defaultsForProvider.model || '';
+      }
     }
+    return {
+      apiEndpoint: endpoint || defaultsForProvider.url || '',
+      apiModel: model || defaultsForProvider.model || '',
+      apiKey: raw.apiKey || '',
+    };
+  }
+
+  function getStoredProviderConfig(provider) {
+    const cfg = providerConfigs && providerConfigs[provider] ? providerConfigs[provider] : {};
+    return sanitizeProviderConfig(provider, cfg);
+  }
+
+  function readCurrentProviderConfig(normalizeEndpoint) {
+    return {
+      apiEndpoint: normalizeEndpoint ? normalizeChatCompletionsEndpoint(ae.value) : ae.value.trim(),
+      apiModel: am.value.trim(),
+      apiKey: ak.value.trim(),
+    };
+  }
+
+  function persistProviderConfigs() {
+    chrome.storage.local.set({ apiProviderConfigs: providerConfigs });
+  }
+
+  function rememberCurrentProviderConfig(normalizeEndpoint) {
+    if (!currentProvider) return;
+    providerConfigs[currentProvider] = readCurrentProviderConfig(normalizeEndpoint === true);
+    persistProviderConfigs();
+  }
+
+  function scheduleRememberCurrentProviderConfig() {
+    clearTimeout(apiConfigTimer);
+    apiConfigTimer = setTimeout(() => rememberCurrentProviderConfig(false), 250);
+  }
+
+  function applyProviderConfig(provider) {
+    const cfg = getStoredProviderConfig(provider);
+    providerConfigs[provider] = cfg;
+    persistProviderConfigs();
+    document.getElementById('customUrlField').style.display = ap.value === 'custom' ? '' : 'none';
+    const defaultsForProvider = providerDefaults(provider);
+    ae.placeholder = defaultsForProvider.url || '';
+    am.placeholder = defaultsForProvider.model || 'model-name';
+    ae.value = cfg.apiEndpoint;
+    am.value = cfg.apiModel;
+    ak.value = cfg.apiKey;
+  }
+
+  ap.addEventListener('change', () => {
+    rememberCurrentProviderConfig(false);
+    currentProvider = ap.value;
+    applyProviderConfig(currentProvider);
+    tr.textContent = '';
+    tr.className = 'test-result';
   });
+
+  [ae, am, ak].forEach((el) => el.addEventListener('input', scheduleRememberCurrentProviderConfig));
 
   const defaults = {
     profileName: 'name',
@@ -58,15 +155,9 @@ document.addEventListener('DOMContentLoaded', () => {
     'previewMode', 'learningMode', 'aiRecommend', 'licenseKey', 'licenseActive'
   ], (data) => {
     const defaultProvider = Object.keys(PROVIDERS)[0];
-    const savedProvider = data.apiProvider || defaultProvider;
-    ap.value = savedProvider;
-    if (data.apiProvider) {
-      ae.value = data.apiEndpoint || PROVIDERS[savedProvider].url;
-      am.value = data.apiModel || PROVIDERS[savedProvider].model;
-    } else {
-      ae.value = PROVIDERS[savedProvider].url;
-      am.value = PROVIDERS[savedProvider].model;
-    }
+    const explicitProvider = PROVIDERS[data.apiProvider] ? data.apiProvider : '';
+    const inferredProvider = inferProviderFromConfig(data.apiEndpoint, data.apiModel);
+    const savedProvider = explicitProvider || inferredProvider || defaultProvider;
     ar.checked = data.aiRecommend === true;
     if (data.licenseKey) licKey.value = data.licenseKey;
     if (data.licenseActive) {
@@ -81,10 +172,21 @@ document.addEventListener('DOMContentLoaded', () => {
     lm.checked = data.learningMode !== false;
     pm.checked = data.previewMode !== false;
 
-    chrome.storage.local.get(['profile', 'apiKey'], (lp) => {
-      ak.value = lp.apiKey || data.apiKey || '';
-      if (data.apiKey && !lp.apiKey) chrome.storage.local.set({ apiKey: data.apiKey });
+    chrome.storage.local.get(['profile', 'apiKey', 'apiProviderConfigs'], (lp) => {
+      providerConfigs = lp.apiProviderConfigs && typeof lp.apiProviderConfigs === 'object' ? lp.apiProviderConfigs : {};
+      let activeCfg = Object.assign({}, providerConfigs[savedProvider] || {});
+      if (!activeCfg.apiEndpoint && data.apiEndpoint) activeCfg.apiEndpoint = data.apiEndpoint;
+      if (!activeCfg.apiModel && data.apiModel) activeCfg.apiModel = data.apiModel;
+      if (!activeCfg.apiKey && (lp.apiKey || data.apiKey)) activeCfg.apiKey = lp.apiKey || data.apiKey;
+      activeCfg = sanitizeProviderConfig(savedProvider, activeCfg);
+      providerConfigs[savedProvider] = activeCfg;
+      chrome.storage.local.set({ apiProviderConfigs: providerConfigs, apiKey: activeCfg.apiKey || '' });
       if (data.apiKey) chrome.storage.sync.remove(['apiKey']);
+
+      ap.value = savedProvider;
+      currentProvider = savedProvider;
+      applyProviderConfig(savedProvider);
+
       const profile = lp.profile || {};
       defaultIds.forEach((fid) => {
         const el = document.getElementById(fid);
@@ -198,7 +300,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function buildChatRequestVariants(model, userContent) {
-    var m = model || 'gpt-4o-mini';
+    var m = model || providerDefaults(ap.value).model || 'gpt-4o-mini';
     var messages = [{ role: 'user', content: userContent }];
     return [
       { name: 'standard', body: { model: m, messages: messages, temperature: 0.1, max_tokens: 16 } },
@@ -242,6 +344,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const res = await testCompatibleChatCompletion(ep, key, model);
       if (res.ok) {
         ae.value = res.url;
+        rememberCurrentProviderConfig(false);
         tr.textContent = '✔ 连接成功';
         tr.className = 'test-result success';
       } else {
@@ -398,6 +501,8 @@ document.addEventListener('DOMContentLoaded', () => {
     Object.assign(profile, customFields);
     const normalizedEndpoint = normalizeChatCompletionsEndpoint(ae.value);
     ae.value = normalizedEndpoint;
+    currentProvider = ap.value;
+    providerConfigs[currentProvider] = readCurrentProviderConfig(true);
     chrome.storage.sync.set({
       apiEndpoint: normalizedEndpoint,
       apiModel: am.value.trim(),
@@ -407,7 +512,7 @@ document.addEventListener('DOMContentLoaded', () => {
       aiRecommend: ar.checked,
     });
     chrome.storage.sync.remove(['apiKey']);
-    chrome.storage.local.set({ profile: profile, apiKey: ak.value.trim() }, () => {
+    chrome.storage.local.set({ profile: profile, apiKey: ak.value.trim(), apiProviderConfigs: providerConfigs }, () => {
       sm.textContent = '✔ 已保存';
       sm.classList.add('visible');
       setTimeout(() => sm.classList.remove('visible'), 2000);

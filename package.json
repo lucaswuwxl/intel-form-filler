@@ -3,12 +3,20 @@
   "version": "1.2.8",
   "private": true,
   "scripts": {
-    "check": "node --check background.js && node --check content.js && node --check options/options.js && node --check popup/popup.js && node --check cloudbase/index.js",
+    "check": "node --check background.js && node --check content.js && node --check options/options.js && node --check popup/popup.js",
+    "test": "npm run release:check",
     "test:e2e": "node tools/verify-fill.js",
     "test:cloudbase": "node --check cloudbase/index.js",
+    "test:e2e:live": "node tools/verify-tencent-live.js",
+    "package": "npm run package:extension",
+    "package:extension": "powershell -ExecutionPolicy Bypass -File ./tools/package-extension.ps1",
+    "release:check": "powershell -ExecutionPolicy Bypass -File ./tools/release-check.ps1",
+    "release:local": "powershell -ExecutionPolicy Bypass -File ./tools/release-check.ps1 -Package",
+    "release:cloudbase": "powershell -ExecutionPolicy Bypass -File ./tools/release-check.ps1 -Package -Deploy",
     "deploy:cloudbase": "powershell -ExecutionPolicy Bypass -File ./deploy.ps1"
   },
   "devDependencies": {
-    "playwright-core": "1.40.0"
+    "playwright-core": "1.40.0",
+    "terser": "^5.49.2"
   }
 }

@@ -1516,6 +1516,35 @@ async function handle(event, headers, method, path, query, bodyText) {
     return json({ ok: true, pro: pro, usage: usage, limit: FREE_AI_LIMIT, remaining: pro ? -1 : Math.max(0, FREE_AI_LIMIT - usage) });
   }
 
+  if (path === '/api/ai/direct-usage' && method === 'POST') {
+    const payload = parseBody();
+    if (!payload || typeof payload !== 'object') return json({ ok: false, error: 'bad_json' }, 400);
+    const deviceId = String(payload.device_id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    if (!deviceId) return json({ ok: false, error: 'device_required' }, 400);
+
+    const key = normalizeLicenseKey(payload.license_key);
+    let isPro = false;
+    if (key) {
+      const doc = await dbGet('licenses', key);
+      if (!doc) return json({ ok: false, error: 'license_not_activated' }, 403);
+      if (!(doc.activated || Number(doc.activated_at) > 0)) {
+        return json({ ok: false, error: 'license_not_activated' }, 403);
+      }
+      if (doc.device_id && doc.device_id !== deviceId) {
+        return json({ ok: false, error: 'device_not_bound' }, 403);
+      }
+      isPro = true;
+    }
+
+    const rec = await getAiUsage(deviceId);
+    let usage = rec.count || 0;
+    if (isPro) {
+      return json({ ok: true, pro: true, usage: usage, limit: FREE_AI_LIMIT, remaining: -1 });
+    }
+
+    return json({ ok: false, error: 'pro_required', pro: false, usage: usage, limit: FREE_AI_LIMIT, remaining: Math.max(0, FREE_AI_LIMIT - usage) }, 403);
+  }
+
   return { statusCode: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...CORS }, body: 'Not found' };
 }
 

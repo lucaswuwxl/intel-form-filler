@@ -400,8 +400,11 @@ function parseSurveyQuestions(userMessage) {
           const result = userMsg.includes('Work note')
             ? { '0': '19900001111', '1': 'compat relay note' }
             : { '0': 'compat ok' };
+          const responseDelay = result.phone === '15087902089' ? 500 : 0;
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ choices: [{ message: { content: '{{JSON}}' + JSON.stringify(result) + '{{/JSON}}' } }] }));
+          setTimeout(() => {
+            res.end(JSON.stringify({ choices: [{ message: { content: '{{JSON}}' + JSON.stringify(result) + '{{/JSON}}' } }] }));
+          }, responseDelay);
         } catch (e) {
           res.statusCode = 500;
           res.end(JSON.stringify({ error: String(e) }));
@@ -523,6 +526,9 @@ function parseSurveyQuestions(userMessage) {
     const serviceWorker = ctx.serviceWorkers()[0];
     await serviceWorker.evaluate(() => {
       const realFetch = globalThis.fetch.bind(globalThis);
+      globalThis.__affCloudRecommendCalls = 0;
+      globalThis.__affDirectUsageCalls = 0;
+      globalThis.__affDirectUsageConsumes = 0;
       function surveyAnswer(field) {
         const text = String(field.questionText || field.question || field.label || '');
         if (text.indexOf('网购') >= 0) return '3-5次';
@@ -548,6 +554,7 @@ function parseSurveyQuestions(userMessage) {
       globalThis.fetch = async (url, opts) => {
         const u = String(url || '');
         if (u.indexOf('ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/recommend') >= 0) {
+          globalThis.__affCloudRecommendCalls = (globalThis.__affCloudRecommendCalls || 0) + 1;
           const body = JSON.parse((opts && opts.body) || '{}');
           const result = {};
           (body.fields || []).forEach((field, idx) => {
@@ -560,14 +567,122 @@ function parseSurveyQuestions(userMessage) {
           });
         }
         if (u.indexOf('ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/status') >= 0) {
-          return new Response(JSON.stringify({ ok: true, pro: false, usage: 1 }), {
+          const body = JSON.parse((opts && opts.body) || '{}');
+          return new Response(JSON.stringify({ ok: true, pro: body.license_key === 'TEST-PRO-KEY', usage: 1 }), {
             status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (u.indexOf('ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/direct-usage') >= 0) {
+          const body = JSON.parse((opts && opts.body) || '{}');
+          globalThis.__affDirectUsageCalls = (globalThis.__affDirectUsageCalls || 0) + 1;
+          if (body.consume === true) {
+            globalThis.__affDirectUsageConsumes = (globalThis.__affDirectUsageConsumes || 0) + 1;
+          }
+          if (body.license_key === 'TEST-PRO-KEY') {
+            return new Response(JSON.stringify({ ok: true, pro: true, usage: 0, limit: 10, remaining: -1 }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return new Response(JSON.stringify({ ok: false, error: 'pro_required', pro: false, usage: 0, limit: 10, remaining: 10 }), {
+            status: 403,
             headers: { 'Content-Type': 'application/json' },
           });
         }
         return realFetch(url, opts);
       };
     });
+
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async () => {
+      await new Promise((resolve) => {
+        chrome.storage.local.remove(['apiProviderConfigs', 'apiKey'], () => {
+          chrome.storage.sync.remove(['apiKey'], () => {
+            chrome.storage.sync.set({
+              apiProvider: 'deepseek',
+              apiEndpoint: 'https://api.deepseek.com/chat/completions',
+              apiModel: 'deepseek-v4-flash',
+              aiRecommend: false,
+              learningMode: false,
+              previewMode: true,
+              licenseActive: true,
+              licenseKey: '',
+            }, resolve);
+          });
+        });
+      });
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.selectOption('#apiProvider', 'custom');
+    await page.fill('#apiEndpoint', 'https://relay.example.com/v1');
+    await page.fill('#apiModel', 'relay-model');
+    await page.fill('#apiKey', 'sk-custom-local');
+    await page.selectOption('#apiProvider', 'openai');
+    await page.fill('#apiModel', 'gpt-4.1-mini');
+    await page.fill('#apiKey', 'sk-openai-local');
+    await page.selectOption('#apiProvider', 'custom');
+    const restoredCustomConfig = await page.evaluate(() => ({
+      provider: document.querySelector('#apiProvider').value,
+      endpoint: document.querySelector('#apiEndpoint').value,
+      model: document.querySelector('#apiModel').value,
+      key: document.querySelector('#apiKey').value,
+    }));
+    ok('api config restores custom provider draft after switching', restoredCustomConfig.provider === 'custom' && restoredCustomConfig.endpoint === 'https://relay.example.com/v1' && restoredCustomConfig.model === 'relay-model' && restoredCustomConfig.key === 'sk-custom-local', JSON.stringify(restoredCustomConfig));
+    await page.selectOption('#apiProvider', 'openai');
+    const restoredOpenAiConfig = await page.evaluate(() => ({
+      provider: document.querySelector('#apiProvider').value,
+      model: document.querySelector('#apiModel').value,
+      key: document.querySelector('#apiKey').value,
+    }));
+    ok('api config restores built-in provider draft after switching', restoredOpenAiConfig.provider === 'openai' && restoredOpenAiConfig.model === 'gpt-4.1-mini' && restoredOpenAiConfig.key === 'sk-openai-local', JSON.stringify(restoredOpenAiConfig));
+    await page.selectOption('#apiProvider', 'deepseek');
+    const restoredDeepseekConfig = await page.evaluate(() => ({
+      provider: document.querySelector('#apiProvider').value,
+      endpoint: document.querySelector('#apiEndpoint').value,
+      model: document.querySelector('#apiModel').value,
+      placeholder: document.querySelector('#apiModel').getAttribute('placeholder'),
+    }));
+    ok('api config restores DeepSeek default model after switching', restoredDeepseekConfig.provider === 'deepseek' && restoredDeepseekConfig.endpoint === 'https://api.deepseek.com/chat/completions' && restoredDeepseekConfig.model === 'deepseek-v4-flash' && restoredDeepseekConfig.placeholder === 'deepseek-v4-flash', JSON.stringify(restoredDeepseekConfig));
+    await page.selectOption('#apiProvider', 'custom');
+    await page.click('#saveBtn');
+    await wait(300);
+    const savedApiConfigs = await page.evaluate(async () => new Promise((resolve) => chrome.storage.local.get(['apiProviderConfigs', 'apiKey'], resolve)));
+    ok('api config saves provider settings locally', savedApiConfigs.apiKey === 'sk-custom-local' && savedApiConfigs.apiProviderConfigs && savedApiConfigs.apiProviderConfigs.custom && savedApiConfigs.apiProviderConfigs.custom.apiEndpoint === 'https://relay.example.com/v1/chat/completions' && savedApiConfigs.apiProviderConfigs.custom.apiModel === 'relay-model' && savedApiConfigs.apiProviderConfigs.custom.apiKey === 'sk-custom-local', JSON.stringify(savedApiConfigs));
+    await page.evaluate(async () => {
+      await new Promise((resolve) => {
+        chrome.storage.local.set({
+          apiProviderConfigs: {
+            deepseek: {
+              apiEndpoint: 'https://api.openai.com/v1/chat/completions',
+              apiModel: 'gpt-4o-mini',
+              apiKey: 'sk-stale-provider-key',
+            },
+            openai: {
+              apiEndpoint: 'https://api.openai.com/v1/chat/completions',
+              apiModel: 'gpt-4o-mini',
+              apiKey: 'sk-openai-local',
+            },
+          },
+        }, () => {
+          chrome.storage.sync.set({
+            apiProvider: 'openai',
+            apiEndpoint: 'https://api.openai.com/v1/chat/completions',
+            apiModel: 'gpt-4o-mini',
+          }, resolve);
+        });
+      });
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.selectOption('#apiProvider', 'deepseek');
+    const repairedDeepseekConfig = await page.evaluate(() => ({
+      endpoint: document.querySelector('#apiEndpoint').value,
+      model: document.querySelector('#apiModel').value,
+    }));
+    ok('api config repairs stale DeepSeek model copied from OpenAI', repairedDeepseekConfig.endpoint === 'https://api.deepseek.com/chat/completions' && repairedDeepseekConfig.model === 'deepseek-v4-flash', JSON.stringify(repairedDeepseekConfig));
 
     // Seed storage from a real extension page.
     await page.goto('chrome-extension://' + extId + '/options/options.html');
@@ -600,6 +715,8 @@ function parseSurveyQuestions(userMessage) {
     ok('AI button shown on form-less page', true);
 
     await page.click('.aff-btn');
+    await page.waitForSelector('.aff-fill-loading-overlay', { timeout: 3000 });
+    ok('AI generation loading indicator shown while waiting', true);
     await page.waitForFunction(() => {
       return !!document.querySelector('.aff-preview-overlay') || !!document.querySelector('.aff-toast');
     }, { timeout: 10000 });
@@ -615,6 +732,8 @@ function parseSurveyQuestions(userMessage) {
       return;
     }
     await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const loadingHiddenAfterPreview = await page.evaluate(() => !document.querySelector('.aff-fill-loading-overlay'));
+    ok('AI generation loading indicator hidden after preview opens', loadingHiddenAfterPreview);
     const item = await page.evaluate(() => {
       const items = document.querySelectorAll('.aff-preview-item');
       const label = items[0] ? items[0].querySelector('.aff-preview-label').textContent : '';
@@ -685,7 +804,7 @@ function parseSurveyQuestions(userMessage) {
           aiRecommend: false,
           learningMode: false,
           licenseActive: true,
-          licenseKey: '',
+          licenseKey: 'TEST-PRO-KEY',
           apiProvider: 'custom',
           apiEndpoint: compatBase,
           apiModel: 'compat-model',
@@ -714,6 +833,96 @@ function parseSurveyQuestions(userMessage) {
       note: document.querySelector('textarea.note').value,
     }));
     ok('custom relay compatibility fill applied', compatFilled.phone === '19900001111' && compatFilled.note === 'compat relay note', JSON.stringify(compatFilled));
+    const cloudCallsBeforeCustomRecommend = await serviceWorker.evaluate(() => globalThis.__affCloudRecommendCalls || 0);
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async (args) => {
+      const { compatBase } = args;
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true,
+          previewMode: true,
+          aiRecommend: true,
+          learningMode: false,
+          licenseActive: false,
+          licenseKey: 'TEST-PRO-KEY',
+          apiProvider: 'custom',
+          apiEndpoint: compatBase,
+          apiModel: 'compat-model',
+          aiTotalUsage: 20,
+        }, () => {
+          chrome.storage.local.set({ profile: { phone: '15087902089', loginPassword: 'S3cret!42', admin_token: 'aff_admin_should_not_leak' }, apiKey: 'sk-verify-mock' }, resolve);
+        });
+      });
+    }, { compatBase: 'http://127.0.0.1:' + port + '/compat/v1' });
+    await page.goto('http://127.0.0.1:' + port + '/two');
+    await page.waitForSelector('input#phone', { timeout: 5000 });
+    await page.locator('input#phone').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const customRecommendPreview = await page.evaluate(() => ({
+      labels: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.textContent),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    const cloudCallsAfterCustomRecommend = await serviceWorker.evaluate(() => globalThis.__affCloudRecommendCalls || 0);
+    const directUsageStats = await serviceWorker.evaluate(() => ({
+      calls: globalThis.__affDirectUsageCalls || 0,
+      consumes: globalThis.__affDirectUsageConsumes || 0,
+    }));
+    ok('custom api ai recommend uses browser direct endpoint', customRecommendPreview.values.join(',') === '19900001111,compat relay note', JSON.stringify(customRecommendPreview));
+    ok('custom api ai recommend bypasses CloudBase proxy', cloudCallsAfterCustomRecommend === cloudCallsBeforeCustomRecommend, JSON.stringify({ before: cloudCallsBeforeCustomRecommend, after: cloudCallsAfterCustomRecommend }));
+    ok('custom api ai recommend uses cached CloudBase pro entitlement', directUsageStats.calls <= 1 && directUsageStats.consumes === 0, JSON.stringify(directUsageStats));
+    const directUsageCallsAfterFirstCustomRecommend = directUsageStats.calls;
+    await page.goto('http://127.0.0.1:' + port + '/two?cached=1');
+    await page.waitForSelector('input#phone', { timeout: 5000 });
+    await page.locator('input#phone').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const cachedCustomRecommendPreview = await page.evaluate(() => ({
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    const directUsageStatsAfterSecondCustomRecommend = await serviceWorker.evaluate(() => ({
+      calls: globalThis.__affDirectUsageCalls || 0,
+      consumes: globalThis.__affDirectUsageConsumes || 0,
+    }));
+    ok('custom api pro entitlement cache avoids repeated direct-usage calls', cachedCustomRecommendPreview.values.join(',') === '19900001111,compat relay note' && directUsageStatsAfterSecondCustomRecommend.calls === directUsageCallsAfterFirstCustomRecommend && directUsageStatsAfterSecondCustomRecommend.consumes === 0, JSON.stringify({ first: directUsageStats, second: directUsageStatsAfterSecondCustomRecommend, preview: cachedCustomRecommendPreview }));
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async (args) => {
+      const { compatBase } = args;
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true,
+          previewMode: true,
+          aiRecommend: true,
+          learningMode: false,
+          licenseActive: false,
+          licenseKey: '',
+          apiProvider: 'custom',
+          apiEndpoint: compatBase,
+          apiModel: 'compat-model',
+          aiTotalUsage: 10,
+        }, () => {
+          chrome.storage.local.set({ profile: { phone: '19900001111', loginPassword: 'S3cret!42', admin_token: 'aff_admin_should_not_leak' }, apiKey: 'sk-verify-mock' }, resolve);
+        });
+      });
+    }, { compatBase: 'http://127.0.0.1:' + port + '/compat/v1' });
+    await page.goto('http://127.0.0.1:' + port + '/two');
+    await page.waitForSelector('input#phone', { timeout: 5000 });
+    await page.locator('input#phone').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const customQuotaFallback = await page.evaluate(() => ({
+      toast: Array.from(document.querySelectorAll('.aff-toast')).map(x => x.textContent).join('|'),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    ok('custom api without pro falls back to profile matching', /Pro|pro_required/.test(customQuotaFallback.toast) && customQuotaFallback.values.join(',') === '19900001111', JSON.stringify(customQuotaFallback));
     await page.goto('chrome-extension://' + extId + '/options/options.html');
     await page.waitForSelector('#apiProvider', { timeout: 8000 });
     await page.evaluate(async (mockEndpoint) => {

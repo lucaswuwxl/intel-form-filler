@@ -1,6 +1,8 @@
 // ===== AI Form Filler Background Service Worker =====
 // CloudBase 部署后替换为默认域名，如 https://aff-xxxx.service.tcloudbase.com
 const LICENSE_SERVICE_URL = 'https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com';
+const DIRECT_AI_ENTITLEMENT_CACHE_STORAGE_KEY = 'directAiEntitlementCache';
+let directAiEntitlementMemoryCache = null;
 // Context menu
 chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['all'] }, function() { if (chrome.runtime.lastError) {} });
 function migrateProfileToLocal() {
@@ -36,6 +38,15 @@ function migrateApiKeyToLocal() {
 migrateProfileToLocal();
 migrateApiKeyToLocal();
 chrome.runtime.onStartup.addListener(() => { migrateProfileToLocal(); migrateApiKeyToLocal(); });
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === 'sync' && changes.licenseKey) {
+    var oldLicenseKey = changes.licenseKey.oldValue || '';
+    if (!oldLicenseKey) return;
+    getDeviceId().then(function(deviceId) {
+      return clearCachedDirectAiEntitlement(getDirectAiEntitlementCacheKey(deviceId, oldLicenseKey));
+    }).catch(function() {});
+  }
+});
 
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
@@ -47,8 +58,9 @@ chrome.runtime.onInstalled.addListener((details) => {
     chrome.storage.sync.set({
       enabled: true,
       previewMode: true,
-      apiEndpoint: 'https://api.openai.com/v1/chat/completions',
-      apiModel: 'gpt-4o-mini',
+      apiProvider: 'deepseek',
+      apiEndpoint: 'https://api.deepseek.com/chat/completions',
+      apiModel: 'deepseek-v4-flash',
     });
     chrome.storage.local.set({
       apiKey: '',
@@ -105,7 +117,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         let licenseActive = data.licenseActive === true;
         try {
           const deviceId = await getDeviceId();
-      const resp = await fetch(LICENSE_SERVICE_URL + '/api/ai/status', {
+          const resp = await fetch(LICENSE_SERVICE_URL + '/api/ai/status', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ device_id: deviceId, license_key: data.licenseKey || '' }),
@@ -115,6 +127,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             licenseActive = sd.pro === true;
             if (typeof sd.usage === 'number') usage = sd.usage;
             chrome.storage.sync.set({ aiTotalUsage: usage, licenseActive: licenseActive });
+            await syncCachedDirectAiEntitlement(deviceId, data.licenseKey || '', licenseActive, usage);
           }
         } catch (e) {}
         sendResponse({
@@ -160,6 +173,105 @@ function getBrowserProfileInfo() {
       resolve({ profile_email: '', profile_id: '' });
     }
   });
+}
+
+function normalizeDirectAiLicenseKey(licenseKey) {
+  return String(licenseKey || '').replace(/\s+/g, '').toUpperCase();
+}
+
+function getDirectAiEntitlementCacheKey(deviceId, licenseKey) {
+  var normalizedKey = normalizeDirectAiLicenseKey(licenseKey);
+  if (!normalizedKey) return '';
+  return String(deviceId || '') + '|' + normalizedKey;
+}
+
+function getSessionStorageArea() {
+  return chrome.storage && chrome.storage.session ? chrome.storage.session : null;
+}
+
+function getSessionDirectAiEntitlementCache() {
+  return new Promise(function(resolve) {
+    var sessionStorage = getSessionStorageArea();
+    if (!sessionStorage) { resolve(null); return; }
+    try {
+      sessionStorage.get([DIRECT_AI_ENTITLEMENT_CACHE_STORAGE_KEY], function(d) {
+        if (chrome.runtime && chrome.runtime.lastError) { resolve(null); return; }
+        resolve((d && d[DIRECT_AI_ENTITLEMENT_CACHE_STORAGE_KEY]) || null);
+      });
+    } catch (e) {
+      resolve(null);
+    }
+  });
+}
+
+function setSessionDirectAiEntitlementCache(value) {
+  return new Promise(function(resolve) {
+    var sessionStorage = getSessionStorageArea();
+    if (!sessionStorage) { resolve(); return; }
+    var data = {};
+    data[DIRECT_AI_ENTITLEMENT_CACHE_STORAGE_KEY] = value;
+    try {
+      sessionStorage.set(data, function() { resolve(); });
+    } catch (e) {
+      resolve();
+    }
+  });
+}
+
+function removeSessionDirectAiEntitlementCache() {
+  return new Promise(function(resolve) {
+    var sessionStorage = getSessionStorageArea();
+    if (!sessionStorage) { resolve(); return; }
+    try {
+      sessionStorage.remove([DIRECT_AI_ENTITLEMENT_CACHE_STORAGE_KEY], function() { resolve(); });
+    } catch (e) {
+      resolve();
+    }
+  });
+}
+
+async function getCachedDirectAiEntitlement(cacheKey) {
+  if (!cacheKey) return null;
+  if (directAiEntitlementMemoryCache &&
+      directAiEntitlementMemoryCache.cacheKey === cacheKey &&
+      directAiEntitlementMemoryCache.pro === true) {
+    return directAiEntitlementMemoryCache;
+  }
+  var cached = await getSessionDirectAiEntitlementCache();
+  if (cached && cached.cacheKey === cacheKey && cached.pro === true) {
+    directAiEntitlementMemoryCache = cached;
+    return cached;
+  }
+  return null;
+}
+
+async function setCachedDirectAiEntitlement(cacheKey, usage) {
+  if (!cacheKey) return;
+  var cached = {
+    cacheKey: cacheKey,
+    pro: true,
+    cachedAt: Date.now(),
+  };
+  if (typeof usage === 'number') cached.usage = usage;
+  directAiEntitlementMemoryCache = cached;
+  await setSessionDirectAiEntitlementCache(cached);
+}
+
+async function clearCachedDirectAiEntitlement(cacheKey) {
+  var cached = directAiEntitlementMemoryCache || (await getSessionDirectAiEntitlementCache());
+  if (!cacheKey || (cached && cached.cacheKey === cacheKey)) {
+    directAiEntitlementMemoryCache = null;
+    await removeSessionDirectAiEntitlementCache();
+  }
+}
+
+async function syncCachedDirectAiEntitlement(deviceId, licenseKey, isPro, usage) {
+  var cacheKey = getDirectAiEntitlementCacheKey(deviceId, licenseKey);
+  if (isPro === true) {
+    await setCachedDirectAiEntitlement(cacheKey, usage);
+  } else {
+    await clearCachedDirectAiEntitlement(cacheKey);
+  }
 }
 
 function normalizeChatCompletionsEndpoint(endpoint) {
@@ -260,9 +372,95 @@ function getChatResponseText(data) {
   return String(content || '');
 }
 
+function isCustomApiProvider(provider) {
+  return String(provider || '').toLowerCase() === 'custom';
+}
+
+function isLocalClientHost(hostname) {
+  var h = String(hostname || '').toLowerCase();
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+}
+
+function assertClientAiEndpointAllowed(endpoint) {
+  var normalized = normalizeChatCompletionsEndpoint(endpoint);
+  var url;
+  try {
+    url = new URL(normalized);
+  } catch (e) {
+    throw new Error('Invalid API endpoint: ' + normalized);
+  }
+  if (url.protocol === 'https:') return normalized;
+  if (url.protocol === 'http:' && isLocalClientHost(url.hostname)) return normalized;
+  throw new Error('Custom API direct mode requires HTTPS, except localhost/127.0.0.1 local model endpoints.');
+}
+
+async function syncDirectAiUsage(msg, options) {
+  const opts = options || {};
+  const st = await chrome.storage.sync.get(['licenseKey']);
+  const deviceId = await getDeviceId();
+  const licenseKey = st.licenseKey || '';
+  const cacheKey = getDirectAiEntitlementCacheKey(deviceId, licenseKey);
+  if (opts.requirePro === true && !normalizeDirectAiLicenseKey(licenseKey)) {
+    chrome.storage.sync.set({ licenseActive: false });
+    await clearCachedDirectAiEntitlement();
+    throw new Error('pro_required');
+  }
+  if (opts.requirePro === true && opts.consume !== true) {
+    const cached = await getCachedDirectAiEntitlement(cacheKey);
+    if (cached) {
+      chrome.storage.sync.set({ licenseActive: true });
+      return { ok: true, pro: true, usage: cached.usage, cached: true };
+    }
+  }
+  const profileInfo = await getBrowserProfileInfo();
+  let resp;
+  try {
+    resp = await fetch(LICENSE_SERVICE_URL + '/api/ai/direct-usage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        license_key: licenseKey,
+        device_id: deviceId,
+        profile_email: profileInfo.profile_email,
+        profile_id: profileInfo.profile_id,
+        consume: opts.consume === true,
+        require_pro: opts.requirePro === true,
+      }),
+    });
+  } catch (e) {
+    throw new Error('Could not connect to license service (' + LICENSE_SERVICE_URL + '): ' + e.message);
+  }
+  const data = await resp.json();
+  if (typeof data.usage === 'number') {
+    chrome.storage.sync.set({ aiTotalUsage: data.usage });
+  }
+  if (typeof data.pro === 'boolean') {
+    chrome.storage.sync.set({ licenseActive: data.pro === true });
+  }
+  if (!data || data.ok !== true) {
+    await clearCachedDirectAiEntitlement(cacheKey);
+    throw new Error((data && data.error) || 'AI usage check failed');
+  }
+  if (opts.requirePro === true && data.pro === true) {
+    await setCachedDirectAiEntitlement(cacheKey, data.usage);
+  } else if (opts.requirePro === true && data.pro === false) {
+    await clearCachedDirectAiEntitlement(cacheKey);
+  }
+  return data;
+}
+
+function shouldCountDirectAiUsage(msg, result) {
+  if (msg.surveyMode === true) return true;
+  const profile = msg.profile && typeof msg.profile === 'object' ? msg.profile : {};
+  const profileVals = Object.values(profile).filter(function(v) { return v && String(v).length > 0; });
+  return Object.values(result || {}).some(function(v) {
+    return v && profileVals.indexOf(v) === -1;
+  });
+}
+
 async function handleCallAI(msg) {
   const normalizedEndpoint = normalizeChatCompletionsEndpoint(msg.apiEndpoint);
-  if (msg.aiRecommend === true) {
+  if (msg.aiRecommend === true && !isCustomApiProvider(msg.apiProvider)) {
     const st = await chrome.storage.sync.get(['licenseKey']);
     const deviceId = await getDeviceId();
     const profileInfo = await getBrowserProfileInfo();
@@ -302,6 +500,11 @@ async function handleCallAI(msg) {
       chrome.storage.sync.set({ licenseActive: data.pro === true });
     }
     return data.result;
+  }
+  const shouldCheckDirectUsage = msg.aiRecommend === true && isCustomApiProvider(msg.apiProvider);
+  let directEntitlement = null;
+  if (shouldCheckDirectUsage) {
+    directEntitlement = await syncDirectAiUsage(msg, { requirePro: true });
   }
   const surveyMode = msg.surveyMode === true;
   const fieldDescriptions = msg.fields.map((f, i) => {
@@ -356,7 +559,8 @@ async function handleCallAI(msg) {
     { role: 'system', content: systemPrompt },
     { role: 'user', content: userMessage },
   ];
-  const data = await fetchCompatibleChatCompletion(normalizedEndpoint, msg.apiKey, msg.apiModel, messages, systemPrompt, userMessage);
+  const directEndpoint = assertClientAiEndpointAllowed(normalizedEndpoint);
+  const data = await fetchCompatibleChatCompletion(directEndpoint, msg.apiKey, msg.apiModel, messages, systemPrompt, userMessage);
   console.log('[AIFF] Raw response:', JSON.stringify(data).slice(0, 500));
 
   let content = getChatResponseText(data);
@@ -396,13 +600,18 @@ async function handleCallAI(msg) {
     throw new Error('AI returned no valid JSON. Please try again.');
   }
 
+  let parsed;
   try {
     console.log('[AIFF] Parsing (' + jsonStr.length + ' chars):', jsonStr.slice(0, 200));
-    return JSON.parse(jsonStr);
+    parsed = JSON.parse(jsonStr);
   } catch (e) {
     console.error('[AIFF] Parse error:', e.message, '|', jsonStr.slice(0, 400));
     throw new Error('AI JSON parse failed. Please try again.');
   }
+  if (shouldCheckDirectUsage && directEntitlement && directEntitlement.pro !== true && shouldCountDirectAiUsage(msg, parsed)) {
+    await syncDirectAiUsage(msg, { consume: true, requirePro: true });
+  }
+  return parsed;
 }
 
 

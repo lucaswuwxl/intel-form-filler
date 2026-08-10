@@ -12,6 +12,7 @@
   let licenseActive = false;
   let aiTotalUsage = 0;
   let lastRightClickedField = null;
+  let fillLoadingOverlay = null;
   const FREE_AI_TOTAL_LIMIT = 10;
   const FIELD_SELECTOR = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]';
   // Generic DOM hints for survey/quiz engines. These are semantic markers
@@ -487,6 +488,45 @@ function triggerGlow(form) {
       : '<span class="aff-icon">\u2728</span> AI \u586b\u5145';
   }
 
+  function setFillLoadingText(overlay, title, detail) {
+    if (!overlay) return;
+    var titleEl = overlay.querySelector('.aff-fill-loading-title');
+    var detailEl = overlay.querySelector('.aff-fill-loading-detail');
+    if (titleEl) titleEl.textContent = title || '';
+    if (detailEl) detailEl.textContent = detail || '';
+  }
+
+  function showFillLoading(surveyMode, count) {
+    hideFillLoading();
+    var overlay = document.createElement('div');
+    overlay.className = 'aff-fill-loading-overlay';
+    overlay.setAttribute('role', 'status');
+    overlay.setAttribute('aria-live', 'polite');
+    overlay.innerHTML =
+      '<div class="aff-fill-loading-panel">' +
+        '<span class="aff-fill-loading-spinner"></span>' +
+        '<div class="aff-fill-loading-copy">' +
+          '<div class="aff-fill-loading-title"></div>' +
+          '<div class="aff-fill-loading-detail"></div>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    fillLoadingOverlay = overlay;
+    setFillLoadingText(
+      overlay,
+      surveyMode ? '\u6b63\u5728\u8bc6\u522b\u9898\u76ee...' : '\u6b63\u5728\u8bc6\u522b\u5b57\u6bb5...',
+      surveyMode ? ('\u5df2\u627e\u5230 ' + count + ' \u4e2a\u9898\u76ee') : ('\u5df2\u627e\u5230 ' + count + ' \u4e2a\u5b57\u6bb5')
+    );
+    return overlay;
+  }
+
+  function hideFillLoading(overlay) {
+    var target = overlay || fillLoadingOverlay;
+    if (!target) return;
+    if (target === fillLoadingOverlay) fillLoadingOverlay = null;
+    target.remove();
+  }
+
   function createButton(form) {
     const btn = document.createElement('div');
     btn.className = 'aff-btn';
@@ -696,11 +736,17 @@ function triggerGlow(form) {
     }
     btn.classList.add('aff-loading');
     btn.innerHTML = '<span class="aff-spinner"></span> 识别字段...';
+    var fillLoading = showFillLoading(surveyMode, fields.length);
     var loadingStage = setTimeout(function() {
       if (btn.classList.contains('aff-loading')) btn.innerHTML = '<span class="aff-spinner"></span> AI 生成中...';
+      setFillLoadingText(
+        fillLoading,
+        surveyMode ? 'AI \u6b63\u5728\u751f\u6210\u4f5c\u7b54...' : 'AI \u6b63\u5728\u751f\u6210\u586b\u5145\u5185\u5bb9...',
+        '\u8bf7\u7a0d\u5019\uff0c\u7ed3\u679c\u4f1a\u81ea\u52a8\u5f39\u51fa'
+      );
     }, 400);
     try {
-      const storage = await chrome.storage.sync.get(['apiEndpoint','apiModel','aiRecommend','licenseKey']);
+      const storage = await chrome.storage.sync.get(['apiEndpoint','apiModel','apiProvider','aiRecommend','licenseKey']);
       const localData = await new Promise(function(resolve) {
         chrome.storage.local.get(['profile', 'apiKey'], function(d) { resolve(d || {}); });
       });
@@ -717,13 +763,19 @@ function triggerGlow(form) {
       console.log('[AIFF] Profile sent to AI:', JSON.stringify(redactProfileForLog(profileForAI)));
       let effectiveRecommendMode = recommendMode;
       let rawResult;
+      setFillLoadingText(
+        fillLoading,
+        surveyMode ? 'AI \u6b63\u5728\u751f\u6210\u4f5c\u7b54...' : 'AI \u6b63\u5728\u751f\u6210\u586b\u5145\u5185\u5bb9...',
+        surveyMode ? ('\u6b63\u5728\u5904\u7406 ' + fields.length + ' \u4e2a\u9898\u76ee') : ('\u6b63\u5728\u5904\u7406 ' + fields.length + ' \u4e2a\u5b57\u6bb5')
+      );
       try {
         rawResult = await callAI(storage, fields, profileForAI, recommendMode, surveyMode);
       } catch (err) {
         const msg = err && err.message ? err.message : '';
-        if (!surveyMode && recommendMode && aiRecommendOn && /(quota_exhausted|rate_limited)/.test(msg)) {
-          showToast('AI 推荐次数已用完，已切换为档案匹配填充', false);
+        if (!surveyMode && recommendMode && aiRecommendOn && /(quota_exhausted|rate_limited|pro_required)/.test(msg)) {
+          showToast(/pro_required/.test(msg) ? '自定义 API 的 AI 推荐需要 Pro，已切换为档案匹配填充' : 'AI 推荐次数已用完，已切换为档案匹配填充', false);
           effectiveRecommendMode = false;
+          setFillLoadingText(fillLoading, '\u6b63\u5728\u6539\u7528\u6863\u6848\u5339\u914d...', '\u5df2\u4e3a\u4f60\u5207\u6362\u5230\u53ef\u7528\u65b9\u5f0f');
           rawResult = await callAI(storage, fields, profileForAI, false, false);
         } else {
           throw err;
@@ -747,6 +799,8 @@ function triggerGlow(form) {
         }
       }
       if (previewMode) {
+        hideFillLoading(fillLoading);
+        fillLoading = null;
         await showPreview(fields, result, form, btn, profile, surveyMode);
       } else {
         applyFill(fields, result, form);
@@ -760,6 +814,7 @@ function triggerGlow(form) {
       showToast('填充失败: ' + (err.message || '未知错误'), true);
     } finally {
       clearTimeout(loadingStage);
+      hideFillLoading(fillLoading);
       resetButton(btn, surveyMode);
     }
   }
@@ -771,6 +826,7 @@ function triggerGlow(form) {
           type: 'callAI',
           aiRecommend: recommendMode,
           apiEndpoint: storage.apiEndpoint,
+          apiProvider: storage.apiProvider,
           apiKey: storage.apiKey,
           apiModel: storage.apiModel,
           fields: fields,
@@ -1091,14 +1147,26 @@ function triggerGlow(form) {
   
   var learningMode = false;
   var learningSetting = true;
+  function refreshLearningEntitlement() {
+    try {
+      chrome.runtime.sendMessage({ type: 'getStatus' }, function(status) {
+        if (chrome.runtime.lastError || !status) return;
+        if (typeof status.licenseActive === 'boolean') licenseActive = status.licenseActive === true;
+        if (typeof status.aiTotalUsage === 'number') aiTotalUsage = status.aiTotalUsage;
+        learningMode = learningSetting && licenseActive === true;
+      });
+    } catch (e) {}
+  }
   chrome.storage.sync.get(['learningMode', 'licenseActive'], function(d) {
     learningSetting = d.learningMode !== false;
     learningMode = learningSetting && d.licenseActive === true;
+    refreshLearningEntitlement();
   });
   chrome.storage.onChanged.addListener(function(changes) {
     if (changes.learningMode) learningSetting = changes.learningMode.newValue !== false;
     if (changes.licenseActive) licenseActive = changes.licenseActive.newValue === true;
     learningMode = learningSetting && licenseActive === true;
+    if (changes.learningMode || changes.licenseActive || changes.licenseKey) refreshLearningEntitlement();
   });
 
   
