@@ -188,18 +188,143 @@ function defaultAllowedAiEndpoints() {
   ];
 }
 
+function normalizeChatCompletionsEndpoint(endpoint) {
+  let raw = String(endpoint || '').trim();
+  if (!raw) return raw;
+  if (!/^https?:\/\//i.test(raw)) {
+    raw = /^(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(raw) ? 'http://' + raw : 'https://' + raw;
+  }
+  try {
+    const url = new URL(raw);
+    const path = url.pathname.replace(/\/+$/, '');
+    if (!path || path === '/') {
+      url.pathname = '/v1/chat/completions';
+    } else if (/\/(v1|compatible-mode\/v1|api\/paas\/v4)$/i.test(path)) {
+      url.pathname = path + '/chat/completions';
+    } else {
+      url.pathname = path;
+    }
+    return url.toString();
+  } catch (e) {
+    return raw;
+  }
+}
+
+function normalizeEndpointForCompare(endpoint) {
+  return normalizeChatCompletionsEndpoint(endpoint).replace(/\/+$/, '');
+}
+
+function ipv4Parts(hostname) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(hostname || '').trim());
+  if (!m) return null;
+  const parts = m.slice(1).map(function (p) { return Number(p); });
+  if (parts.some(function (p) { return !Number.isInteger(p) || p < 0 || p > 255; })) return null;
+  return parts;
+}
+
+function isBlockedCustomEndpointHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
+  if (host === 'metadata.google.internal' || host === 'metadata.tencentyun.com' || host === 'metadata.tencentcloudapi.com') return true;
+  if (host === '::1' || host === '0:0:0:0:0:0:0:1') return true;
+  if (/^(fc|fd|fe80):/i.test(host)) return true;
+  const parts = ipv4Parts(host);
+  if (!parts) return false;
+  const a = parts[0], b = parts[1];
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  return false;
+}
+
+function isSafeCustomAiEndpoint(endpoint) {
+  try {
+    const url = new URL(normalizeChatCompletionsEndpoint(endpoint));
+    if (url.protocol !== 'https:') return false;
+    if (url.username || url.password) return false;
+    if (isBlockedCustomEndpointHost(url.hostname)) return false;
+    return /\/chat\/completions\/?$/i.test(url.pathname);
+  } catch (e) {
+    return false;
+  }
+}
+
+function isAllowedEndpointEntry(entry, target) {
+  const raw = String(entry || '').trim();
+  if (!raw) return false;
+  if (raw === '*') return /^https:\/\//i.test(target);
+  if (raw.endsWith('/*')) {
+    const prefix = normalizeEndpointForCompare(raw.slice(0, -2)).replace(/\/chat\/completions$/i, '');
+    return target === prefix || target.indexOf(prefix + '/') === 0;
+  }
+  return target === normalizeEndpointForCompare(raw);
+}
+
 function isAllowedAiEndpoint(endpoint) {
   const extras = String(env('ALLOWED_AI_ENDPOINTS', ''))
     .split(',')
     .map(function (s) { return s.trim(); })
     .filter(Boolean);
-  const target = String(endpoint || '').replace(/\/+$/, '');
+  const target = normalizeEndpointForCompare(endpoint);
   return defaultAllowedAiEndpoints().concat(extras).some(function (e) {
-    return target === String(e).replace(/\/+$/, '');
+    return isAllowedEndpointEntry(e, target);
   });
 }
 
-function describeField(f, i) {
+function isEndpointAllowedForPlan(endpoint, isPro) {
+  if (isAllowedAiEndpoint(endpoint)) return true;
+  if (!isSafeCustomAiEndpoint(endpoint)) return false;
+  if (env('ALLOW_CUSTOM_AI_ENDPOINTS') === 'true') return true;
+  return isPro && env('ALLOW_PRO_CUSTOM_AI_ENDPOINTS', 'true') !== 'false';
+}
+
+function endpointNotAllowedHint(endpoint, isPro) {
+  if (!isSafeCustomAiEndpoint(endpoint)) {
+    return 'Custom endpoints must be public HTTPS OpenAI-compatible chat/completions URLs. Localhost, private IPs, metadata hosts, and non-HTTPS URLs are blocked.';
+  }
+  if (isPro) {
+    return 'Set ALLOW_PRO_CUSTOM_AI_ENDPOINTS=true or add this endpoint to ALLOWED_AI_ENDPOINTS.';
+  }
+  return 'Free users can use built-in/allowed endpoints only. Add this endpoint to ALLOWED_AI_ENDPOINTS or activate Pro.';
+}
+
+function normalizeProfileKey(key) {
+  return String(key || '').toLowerCase().replace(/[\s:：*（）()\-_/\\]+/g, '');
+}
+
+function isSensitiveProfileKey(key) {
+  const raw = String(key || '').toLowerCase();
+  const norm = normalizeProfileKey(key);
+  if (/密码|口令|令牌|密钥|私钥|许可证|激活码|管理员/.test(raw)) return true;
+  return /password|pwd|token|secret|apikey|authorization|bearer|license|licence|privatekey|accesskey|admintoken|adminkey/.test(norm);
+}
+
+function sanitizeProfileForAI(profile) {
+  const out = {};
+  Object.keys(profile || {}).forEach(function (key) {
+    if (!isSensitiveProfileKey(key)) out[key] = profile[key];
+  });
+  return out;
+}
+
+function describeField(f, i, surveyMode) {
+  if (surveyMode) {
+    const q = f.questionText || f.question || f.label || ('Question ' + i);
+    const typeLabel = f.type === 'radio' ? 'single-choice'
+      : f.type === 'checkbox' ? 'multiple-choice'
+      : f.type === 'textarea' ? 'fill-in'
+      : f.type === 'select' ? 'dropdown'
+      : (f.type || 'unknown');
+    const parts = ['Question ' + i + ': "' + q + '"', 'type: ' + typeLabel];
+    if (f.radioOptions) parts.push('options: [' + f.radioOptions + ']');
+    else if (f.checkboxOptions) parts.push('options: [' + f.checkboxOptions + ']');
+    else if (f.options) parts.push('options: [' + f.options + ']');
+    return parts.join('\n  ');
+  }
   const parts = [];
   if (f.label) parts.push('label: "' + f.label + '"');
   if (f.type) parts.push('type: "' + f.type + '"');
@@ -214,8 +339,9 @@ function describeField(f, i) {
 
 function buildRecommendRequest(payload) {
   const fields = Array.isArray(payload.fields) ? payload.fields : [];
-  const profile = payload.profile && typeof payload.profile === 'object' ? payload.profile : {};
-  const fieldDescriptions = fields.map(describeField).join('\n');
+  const profile = sanitizeProfileForAI(payload.profile && typeof payload.profile === 'object' ? payload.profile : {});
+  const surveyMode = payload.surveyMode === true;
+  const fieldDescriptions = fields.map(function (f, i) { return describeField(f, i, surveyMode); }).join('\n');
   const profileEntries = Object.entries(profile).filter(function (e) { return e[1]; }).map(function (e) {
     let val = String(e[1]);
     if (val.length > 80) val = val.slice(0, 80) + '...';
@@ -224,8 +350,12 @@ function buildRecommendRequest(payload) {
   const profileStr = profileEntries.length > 0
     ? profileEntries.map(function (e) { return '- ' + e[0] + ': ' + e[1]; }).join('\n')
     : '(未配置个人信息)';
-  const systemPrompt = 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers.';
-  const userMessage = 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
+  const systemPrompt = surveyMode
+    ? 'You are answering a survey or exam on behalf of the user. Use the user profile only when it is relevant and safe. For single-choice questions return exactly one option label. For multiple-choice return comma-separated option labels. For fill-in or dropdown questions return a concise natural answer or one option label. For rating questions return the option label. All values must be strings. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric question index from the Survey Questions list (Question 0 -> key "0", Question 1 -> key "1", etc.). Never use question text or option text as JSON keys.'
+    : 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.';
+  const userMessage = surveyMode
+    ? 'User Profile:\n' + profileStr + '\n\nSurvey/Exam Questions:\n' + fieldDescriptions + '\n\nAnswer every question. Wrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:'
+    : 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
   return {
     model: payload.apiModel || 'gpt-4o-mini',
     messages: [
@@ -234,8 +364,61 @@ function buildRecommendRequest(payload) {
     ],
     temperature: 0.1,
     max_tokens: 4000,
-    thinking: { type: 'disabled' },
   };
+}
+
+function flattenMessages(messages) {
+  return (messages || []).map(function (m) {
+    const role = m && m.role ? String(m.role) : 'user';
+    return role.toUpperCase() + ':\n' + String((m && m.content) || '');
+  }).join('\n\n');
+}
+
+function buildChatRequestVariants(body) {
+  const model = body.model || 'gpt-4o-mini';
+  const messages = body.messages || [];
+  const singleUser = [{ role: 'user', content: flattenMessages(messages) }];
+  return [
+    { name: 'standard', body: { model: model, messages: messages, temperature: 0.1, max_tokens: 4000 } },
+    { name: 'no_temperature', body: { model: model, messages: messages, max_tokens: 4000 } },
+    { name: 'max_completion_tokens', body: { model: model, messages: messages, max_completion_tokens: 4000 } },
+    { name: 'minimal', body: { model: model, messages: messages } },
+    { name: 'single_user', body: { model: model, messages: singleUser, max_tokens: 4000 } },
+    { name: 'single_user_minimal', body: { model: model, messages: singleUser } },
+  ];
+}
+
+function shouldRetryChatStatus(status) {
+  return status === 400 || status === 404 || status === 422 || status === 500;
+}
+
+function compactErrorBody(text) {
+  let s = String(text || '').replace(/\s+/g, ' ').trim();
+  try {
+    const json = JSON.parse(text);
+    if (json && json.error) {
+      if (typeof json.error === 'string') s = json.error;
+      else if (json.error.message) s = json.error.message;
+    } else if (json && json.message) {
+      s = json.message;
+    }
+  } catch (e) {}
+  return s.slice(0, 220);
+}
+
+function getChatResponseText(data) {
+  const choice = data && data.choices && data.choices[0];
+  const msg = choice && choice.message;
+  let content = msg && (msg.content || msg.reasoning_content);
+  if (Array.isArray(content)) {
+    content = content.map(function (part) {
+      if (typeof part === 'string') return part;
+      return part && (part.text || part.content || '');
+    }).join('');
+  }
+  if (!content && choice && choice.text) content = choice.text;
+  if (!content && data && data.output_text) content = data.output_text;
+  return String(content || '');
 }
 
 function extractJsonContent(content) {
@@ -245,33 +428,57 @@ function extractJsonContent(content) {
     .replace(/```json\s*/gi, '')
     .replace(/```/g, '')
     .trim();
-  const s = clean.indexOf('{');
-  if (s < 0) return null;
-  let d = 0;
-  for (let i = s; i < clean.length; i++) {
-    if (clean[i] === '{') d++;
-    if (clean[i] === '}') d--;
-    if (d === 0) return clean.slice(s, i + 1);
+  let start = clean.indexOf('{');
+  while (start >= 0) {
+    let depth = 0;
+    let inStr = false;
+    let escaped = false;
+    for (let i = start; i < clean.length; i++) {
+      const c = clean[i];
+      if (inStr) {
+        if (escaped) escaped = false;
+        else if (c === '\\') escaped = true;
+        else if (c === '"') inStr = false;
+        continue;
+      }
+      if (c === '"') inStr = true;
+      else if (c === '{') depth++;
+      else if (c === '}') {
+        depth--;
+        if (depth === 0) return clean.slice(start, i + 1);
+      }
+    }
+    start = clean.indexOf('{', start + 1);
   }
   return null;
 }
 
 async function callRecommendModel(payload) {
   const body = buildRecommendRequest(payload);
-  const resp = await fetch(payload.apiEndpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + payload.apiKey,
-    },
-    body: JSON.stringify(body),
-  });
-  if (!resp.ok) {
+  const endpoint = normalizeChatCompletionsEndpoint(payload.apiEndpoint);
+  const variants = buildChatRequestVariants(body);
+  const errors = [];
+  let data = null;
+  for (let i = 0; i < variants.length; i++) {
+    const variant = variants[i];
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + payload.apiKey,
+      },
+      body: JSON.stringify(variant.body),
+    });
+    if (resp.ok) {
+      data = await resp.json();
+      break;
+    }
     const text = await resp.text();
-    throw new Error('API error ' + resp.status + ': ' + text.slice(0, 200));
+    errors.push('HTTP ' + resp.status + ' (' + variant.name + '): ' + compactErrorBody(text));
+    if (!shouldRetryChatStatus(resp.status)) break;
   }
-  const data = await resp.json();
-  const content = (data.choices && data.choices[0] && data.choices[0].message && (data.choices[0].message.content || data.choices[0].message.reasoning_content)) || '';
+  if (!data) throw new Error('API error: ' + errors.join(' | '));
+  const content = getChatResponseText(data);
   const jsonStr = extractJsonContent(content);
   if (!jsonStr) throw new Error('AI returned no valid JSON. Please try again.');
   return JSON.parse(jsonStr);
@@ -698,7 +905,7 @@ const PRIVACY_HTML = [
   '<h1>隐私政策</h1>',
   '<div class="meta">最后更新：2026-08-08</div>',
   '<h2>本地数据</h2>',
-  '<p>个人信息档案、API Key、设置与用量计数仅保存在你的浏览器（chrome.storage.sync / chrome.storage.local），我们无法读取。</p>',
+  '<p>个人信息档案与 API Key 保存在你的浏览器本地（chrome.storage.local）；模型配置、设置与用量计数保存在浏览器扩展存储中，我们无法读取。</p>',
   '<h2>基础填充</h2>',
   '<p>点击“AI 填充”时，表单字段描述和个人档案作为请求的一部分，直接发送到你配置的 AI 服务商，不经过我们的服务器。</p>',
   '<h2>AI 推荐</h2>',
@@ -949,7 +1156,12 @@ async function handle(event, headers, method, path, query, bodyText) {
   if (path === '/admin') return textHtml(ADMIN_HTML);
 
   const auth = getHeader(headers, 'authorization') || '';
-  const isAdmin = auth === 'Bearer ' + env('ADMIN_TOKEN');
+  const adminToken = String(env('ADMIN_TOKEN') || '');
+  const adminConfigured = !!adminToken && adminToken !== 'undefined' && adminToken !== 'null';
+  const isAdmin = adminConfigured && auth === 'Bearer ' + adminToken;
+  if (path.indexOf('/api/admin/') === 0 && !adminConfigured) {
+    return json({ ok: false, error: 'admin_token_not_configured' }, 503);
+  }
   if (path.indexOf('/api/admin/') === 0 && !isAdmin) {
     return { statusCode: 401, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...CORS }, body: 'Unauthorized' };
   }
@@ -1216,16 +1428,15 @@ async function handle(event, headers, method, path, query, bodyText) {
     const payload = parseBody();
     if (!payload || typeof payload !== 'object') return json({ ok: false, error: 'bad_json' }, 400);
     const deviceId = String(payload.device_id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
-    const apiEndpoint = String(payload.apiEndpoint || '');
+    const apiEndpoint = normalizeChatCompletionsEndpoint(payload.apiEndpoint);
     const apiKey = String(payload.apiKey || '');
     const apiModel = String(payload.apiModel || '');
     const fields = Array.isArray(payload.fields) ? payload.fields.slice(0, 100) : [];
     const profile = payload.profile && typeof payload.profile === 'object' ? payload.profile : {};
+    const profileForAI = sanitizeProfileForAI(profile);
+    const surveyMode = payload.surveyMode === true;
     if (!deviceId || !apiKey || !apiEndpoint || !fields.length) {
       return json({ ok: false, error: 'missing_params' }, 400);
-    }
-    if (!isAllowedAiEndpoint(apiEndpoint)) {
-      return json({ ok: false, error: 'endpoint_not_allowed' }, 403);
     }
     const key = normalizeLicenseKey(payload.license_key);
     let isPro = false;
@@ -1239,6 +1450,15 @@ async function handle(event, headers, method, path, query, bodyText) {
         return json({ ok: false, error: 'device_not_bound' }, 403);
       }
       isPro = true;
+    }
+    if (!isEndpointAllowedForPlan(apiEndpoint, isPro)) {
+      return json({
+        ok: false,
+        error: 'endpoint_not_allowed',
+        endpoint: apiEndpoint,
+        pro: isPro,
+        hint: endpointNotAllowedHint(apiEndpoint, isPro),
+      }, 403);
     }
     let usage = 0;
     if (!isPro) {
@@ -1255,16 +1475,17 @@ async function handle(event, headers, method, path, query, bodyText) {
     }
     let result;
     try {
-      result = await callRecommendModel({ apiEndpoint: apiEndpoint, apiKey: apiKey, apiModel: apiModel, fields: fields, profile: profile });
+      result = await callRecommendModel({ apiEndpoint: apiEndpoint, apiKey: apiKey, apiModel: apiModel, fields: fields, profile: profileForAI, surveyMode: surveyMode });
     } catch (e) {
       return json({ ok: false, error: e.message || 'model_call_failed' }, 502);
     }
     if (!result || typeof result !== 'object' || Object.keys(result).length === 0) {
       return json({ ok: false, error: 'empty_result' }, 502);
     }
-    const profileVals = Object.values(profile).filter(function (v) { return v && String(v).length > 0; });
+    const profileVals = Object.values(profileForAI).filter(function (v) { return v && String(v).length > 0; });
     const hasRecommendation = Object.values(result).some(function (v) { return v && profileVals.indexOf(v) === -1; });
-    if (!isPro && hasRecommendation) {
+    const shouldCountUsage = surveyMode || hasRecommendation;
+    if (!isPro && shouldCountUsage) {
       usage = usage + 1;
       await bumpAiUsage(deviceId, usage);
       const ipKey = ipDailyKey(event, headers);
@@ -1287,7 +1508,7 @@ async function handle(event, headers, method, path, query, bodyText) {
     let pro = false;
     if (key) {
       const doc = await dbGet('licenses', key);
-      if (doc) pro = !!(doc.activated || Number(doc.activated_at) > 0);
+      if (doc) pro = !!(doc.activated || Number(doc.activated_at) > 0) && (!doc.device_id || doc.device_id === deviceId);
     }
     if (!deviceId) return json({ ok: false, error: 'device_required' }, 400);
     const rec = await getAiUsage(deviceId);

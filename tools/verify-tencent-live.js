@@ -6,8 +6,8 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 
-const EXT_PATH = 'C:/Users/lucas/Documents/创业idea/ai-form-filler';
-const CHROME = 'C:/Users/lucas/AppData/Local/ms-playwright/chromium-1091/chrome-win/chrome.exe';
+const EXT_PATH = process.env.EXT_PATH || path.resolve(__dirname, '..');
+const CHROME = process.env.CHROME_PATH || 'C:/Users/lucas/AppData/Local/ms-playwright/chromium-1091/chrome-win/chrome.exe';
 const TARGET = 'https://wj.qq.com/s2/27540829/h63p/';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
@@ -87,10 +87,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         chrome.storage.sync.set({
           enabled: true, previewMode: true, aiRecommend: false, learningMode: false,
           licenseActive: true, licenseKey: '', apiProvider: 'deepseek',
-          apiEndpoint: mockEndpoint, apiKey: 'sk-verify-mock', apiModel: 'deepseek-v4-flash',
+          apiEndpoint: mockEndpoint, apiModel: 'deepseek-v4-flash',
           aiTotalUsage: 0,
         }, () => {
-          chrome.storage.local.set({ profile: {} }, resolve);
+          chrome.storage.local.set({ profile: {}, apiKey: 'sk-verify-mock' }, resolve);
         });
       });
     }, mockEndpoint);

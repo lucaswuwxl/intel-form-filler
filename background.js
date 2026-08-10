@@ -1,6 +1,6 @@
 // ===== AI Form Filler Background Service Worker =====
 // CloudBase 部署后替换为默认域名，如 https://aff-xxxx.service.tcloudbase.com
-const LICENSE_WORKER = 'https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com';
+const LICENSE_SERVICE_URL = 'https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com';
 // Context menu
 chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['all'] }, function() { if (chrome.runtime.lastError) {} });
 function migrateProfileToLocal() {
@@ -18,8 +18,24 @@ function migrateProfileToLocal() {
     });
   });
 }
+function migrateApiKeyToLocal() {
+  chrome.storage.sync.get(['apiKey'], (d) => {
+    const syncApiKey = d.apiKey || '';
+    if (!syncApiKey) return;
+    chrome.storage.local.get(['apiKey'], (ld) => {
+      if (ld.apiKey) {
+        chrome.storage.sync.remove(['apiKey']);
+        return;
+      }
+      chrome.storage.local.set({ apiKey: syncApiKey }, () => {
+        chrome.storage.sync.remove(['apiKey']);
+      });
+    });
+  });
+}
 migrateProfileToLocal();
-chrome.runtime.onStartup.addListener(() => { migrateProfileToLocal(); });
+migrateApiKeyToLocal();
+chrome.runtime.onStartup.addListener(() => { migrateProfileToLocal(); migrateApiKeyToLocal(); });
 
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
@@ -32,10 +48,10 @@ chrome.runtime.onInstalled.addListener((details) => {
       enabled: true,
       previewMode: true,
       apiEndpoint: 'https://api.openai.com/v1/chat/completions',
-      apiKey: '',
       apiModel: 'gpt-4o-mini',
     });
     chrome.storage.local.set({
+      apiKey: '',
       profile: {
         name: '',
         email: '',
@@ -89,7 +105,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         let licenseActive = data.licenseActive === true;
         try {
           const deviceId = await getDeviceId();
-          const resp = await fetch(LICENSE_WORKER + '/api/ai/status', {
+      const resp = await fetch(LICENSE_SERVICE_URL + '/api/ai/status', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ device_id: deviceId, license_key: data.licenseKey || '' }),
@@ -146,21 +162,113 @@ function getBrowserProfileInfo() {
   });
 }
 
-async function handleCallAI(msg) {
-  if (msg.aiRecommend === true) {
-    const st = await chrome.storage.sync.get(['licenseActive', 'aiTotalUsage', 'licenseKey']);
-    const hasPro = st.licenseActive === true || !!(st.licenseKey && String(st.licenseKey).trim());
-    if (!hasPro) {
-      const usage = st.aiTotalUsage || 0;
-      if (usage >= 10) {
-        throw new Error('AI 推荐次数已用完（共 10 次），解锁 Pro 使用无限推荐');
-      }
+function normalizeChatCompletionsEndpoint(endpoint) {
+  var raw = String(endpoint || '').trim();
+  if (!raw) return raw;
+  if (!/^https?:\/\//i.test(raw)) {
+    raw = /^(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(raw) ? 'http://' + raw : 'https://' + raw;
+  }
+  try {
+    var url = new URL(raw);
+    var path = url.pathname.replace(/\/+$/, '');
+    if (!path || path === '/') {
+      url.pathname = '/v1/chat/completions';
+    } else if (/\/(v1|compatible-mode\/v1|api\/paas\/v4)$/i.test(path)) {
+      url.pathname = path + '/chat/completions';
+    } else {
+      url.pathname = path;
     }
+    return url.toString();
+  } catch (e) {
+    return raw;
+  }
+}
+
+function compactErrorBody(text) {
+  var s = String(text || '').replace(/\s+/g, ' ').trim();
+  try {
+    var json = JSON.parse(text);
+    if (json && json.error) {
+      if (typeof json.error === 'string') s = json.error;
+      else if (json.error.message) s = json.error.message;
+    } else if (json && json.message) {
+      s = json.message;
+    }
+  } catch (e) {}
+  return s.slice(0, 220);
+}
+
+function shouldRetryChatStatus(status) {
+  return status === 400 || status === 404 || status === 422 || status === 500;
+}
+
+function singleUserMessages(systemPrompt, userMessage) {
+  return [{ role: 'user', content: systemPrompt + '\n\n' + userMessage }];
+}
+
+function buildChatRequestVariants(model, messages, systemPrompt, userMessage) {
+  var m = model || 'gpt-4o-mini';
+  return [
+    { name: 'standard', body: { model: m, messages: messages, temperature: 0.1, max_tokens: 4000 } },
+    { name: 'no_temperature', body: { model: m, messages: messages, max_tokens: 4000 } },
+    { name: 'max_completion_tokens', body: { model: m, messages: messages, max_completion_tokens: 4000 } },
+    { name: 'minimal', body: { model: m, messages: messages } },
+    { name: 'single_user', body: { model: m, messages: singleUserMessages(systemPrompt, userMessage), max_tokens: 4000 } },
+    { name: 'single_user_minimal', body: { model: m, messages: singleUserMessages(systemPrompt, userMessage) } },
+  ];
+}
+
+async function fetchCompatibleChatCompletion(endpoint, apiKey, model, messages, systemPrompt, userMessage) {
+  var url = normalizeChatCompletionsEndpoint(endpoint);
+  var variants = buildChatRequestVariants(model, messages, systemPrompt, userMessage);
+  var errors = [];
+  for (var i = 0; i < variants.length; i++) {
+    var variant = variants[i];
+    var resp;
+    try {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + apiKey,
+        },
+        body: JSON.stringify(variant.body),
+      });
+    } catch (e) {
+      throw new Error('无法连接 AI 服务（' + url + '）: ' + e.message);
+    }
+    if (resp.ok) return resp.json();
+    var body = await resp.text();
+    errors.push('HTTP ' + resp.status + ' (' + variant.name + '): ' + compactErrorBody(body));
+    if (!shouldRetryChatStatus(resp.status)) break;
+  }
+  throw new Error('API error: ' + errors.join(' | '));
+}
+
+function getChatResponseText(data) {
+  var choice = data && data.choices && data.choices[0];
+  var msg = choice && choice.message;
+  var content = msg && (msg.content || msg.reasoning_content);
+  if (Array.isArray(content)) {
+    content = content.map(function(part) {
+      if (typeof part === 'string') return part;
+      return part && (part.text || part.content || '');
+    }).join('');
+  }
+  if (!content && choice && choice.text) content = choice.text;
+  if (!content && data && data.output_text) content = data.output_text;
+  return String(content || '');
+}
+
+async function handleCallAI(msg) {
+  const normalizedEndpoint = normalizeChatCompletionsEndpoint(msg.apiEndpoint);
+  if (msg.aiRecommend === true) {
+    const st = await chrome.storage.sync.get(['licenseKey']);
     const deviceId = await getDeviceId();
     const profileInfo = await getBrowserProfileInfo();
     let resp;
     try {
-      resp = await fetch(LICENSE_WORKER + '/api/ai/recommend', {
+      resp = await fetch(LICENSE_SERVICE_URL + '/api/ai/recommend', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -168,15 +276,16 @@ async function handleCallAI(msg) {
           device_id: deviceId,
           profile_email: profileInfo.profile_email,
           profile_id: profileInfo.profile_id,
-          apiEndpoint: msg.apiEndpoint,
+          apiEndpoint: normalizedEndpoint,
           apiKey: msg.apiKey,
           apiModel: msg.apiModel,
           fields: msg.fields,
           profile: msg.profile,
+          surveyMode: msg.surveyMode === true,
         }),
       });
     } catch (e) {
-      throw new Error('无法连接许可证服务（' + LICENSE_WORKER + '）: ' + e.message);
+      throw new Error('无法连接许可证服务（' + LICENSE_SERVICE_URL + '）: ' + e.message);
     }
     const data = await resp.json();
     if (!data || data.ok !== true) {
@@ -184,14 +293,13 @@ async function handleCallAI(msg) {
         chrome.storage.sync.set({ aiTotalUsage: data.usage });
       }
       const errCode = data && data.error;
-      if (errCode === 'quota_exhausted' || errCode === 'rate_limited') {
-        console.log('[AIFF] Server blocked recommend (' + errCode + '), fallback to basic profile matching');
-        return handleCallAI(Object.assign({}, msg, { aiRecommend: false }));
-      }
       throw new Error((data && data.error) || '推荐服务调用失败');
     }
     if (typeof data.usage === 'number') {
       chrome.storage.sync.set({ aiTotalUsage: data.usage });
+    }
+    if (typeof data.pro === 'boolean') {
+      chrome.storage.sync.set({ licenseActive: data.pro === true });
     }
     return data.result;
   }
@@ -244,38 +352,14 @@ async function handleCallAI(msg) {
     ? 'User Profile:\n' + profileStr + '\n\nSurvey/Exam Questions:\n' + fieldDescriptions + '\n\nAnswer every question. Wrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:'
     : 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
 
-  let response;
-  try {
-    response = await fetch(msg.apiEndpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + msg.apiKey,
-      },
-      body: JSON.stringify({
-        model: msg.apiModel || 'gpt-4o-mini',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userMessage },
-        ],
-        temperature: 0.1,
-        max_tokens: 4000,
-        thinking: { type: 'disabled' },
-      }),
-    });
-  } catch (e) {
-    throw new Error('无法连接 AI 服务（' + msg.apiEndpoint + '）: ' + e.message);
-  }
-
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error('API error ' + response.status + ': ' + body.slice(0, 200));
-  }
-
-  const data = await response.json();
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userMessage },
+  ];
+  const data = await fetchCompatibleChatCompletion(normalizedEndpoint, msg.apiKey, msg.apiModel, messages, systemPrompt, userMessage);
   console.log('[AIFF] Raw response:', JSON.stringify(data).slice(0, 500));
 
-  let content = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content || "";
+  let content = getChatResponseText(data);
   console.log('[AIFF] Raw (' + content.length + ' chars):', content.slice(0, 400));
 
   // Strip markers and markdown, then find JSON while respecting quoted strings.

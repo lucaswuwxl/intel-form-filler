@@ -7,8 +7,8 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 
-const EXT_PATH = 'C:/Users/lucas/Documents/创业idea/ai-form-filler';
-const CHROME = 'C:/Users/lucas/AppData/Local/ms-playwright/chromium-1091/chrome-win/chrome.exe';
+const EXT_PATH = process.env.EXT_PATH || path.resolve(__dirname, '..');
+const CHROME = process.env.CHROME_PATH || 'C:/Users/lucas/AppData/Local/ms-playwright/chromium-1091/chrome-win/chrome.exe';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 const PAGE_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>手机号绑定</title></head>
@@ -61,7 +61,7 @@ const PAGE3_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><
   <fieldset>
     <legend>Skills</legend>
     <label><input type="checkbox" name="skills" value="python">Python</label>
-    <label><input type="checkbox" name="skills" value="js">JavaScript</label>
+  <label><input type="checkbox" name="skills" value="js" checked>JavaScript</label>
     <label><input type="checkbox" name="skills" value="go">Go</label>
   </fieldset>
   <label for="city">City</label>
@@ -276,6 +276,18 @@ const PAGE11_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-
 </div>
 </body></html>`;
 
+const PAGE12_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Sensitive Fields</title></head>
+<body>
+<form id="sensitiveForm">
+  <label for="user">Username</label>
+  <input id="user" name="username" autocomplete="username">
+  <label for="pass">Password</label>
+  <input id="pass" name="password" type="password" autocomplete="current-password">
+  <label for="otp">Verification code</label>
+  <input id="otp" name="otp" autocomplete="one-time-code">
+</form>
+</body></html>`;
+
 function parseFields(userMessage) {
   const block = String(userMessage || '').split('Form Fields:\n')[1] || '';
   const fields = [];
@@ -361,6 +373,42 @@ function parseSurveyQuestions(userMessage) {
       res.end(PAGE11_HTML);
       return;
     }
+    if (u.pathname === '/sensitive') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE12_HTML);
+      return;
+    }
+    if (u.pathname === '/compat/v1/chat/completions') {
+      let body = '';
+      req.on('data', c => body += c);
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(body);
+          if (Object.prototype.hasOwnProperty.call(parsed, 'thinking')) {
+            res.statusCode = 400;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: { message: 'Unsupported parameter: thinking' } }));
+            return;
+          }
+          if (Object.prototype.hasOwnProperty.call(parsed, 'temperature')) {
+            res.statusCode = 400;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: { message: 'Unsupported parameter: temperature' } }));
+            return;
+          }
+          const userMsg = (parsed.messages || []).map(m => m.content || '').join('\n');
+          const result = userMsg.includes('Work note')
+            ? { '0': '19900001111', '1': 'compat relay note' }
+            : { '0': 'compat ok' };
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ choices: [{ message: { content: '{{JSON}}' + JSON.stringify(result) + '{{/JSON}}' } }] }));
+        } catch (e) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: String(e) }));
+        }
+      });
+      return;
+    }
     if (u.pathname === '/mock') {
       let body = '';
       req.on('data', c => body += c);
@@ -368,6 +416,12 @@ function parseSurveyQuestions(userMessage) {
         try {
           const parsed = JSON.parse(body);
           const userMsg = (parsed.messages || []).map(m => m.content || '').join('\n');
+          if (userMsg.includes('S3cret!42')) {
+            throw new Error('password leaked to AI prompt');
+          }
+          if (userMsg.includes('aff_admin_')) {
+            throw new Error('admin token leaked to AI prompt');
+          }
           console.log('MOCK PROMPT KEYS:', /Field \d+:/.test(userMsg) ? 'has fields' : 'NO FIELDS');
           // Deliberately return a NAMED key for the single-field page (the previous failure mode).
           let result;
@@ -400,6 +454,14 @@ function parseSurveyQuestions(userMessage) {
             result = { '0': 'dynamic value' };
           } else if (userMsg.includes('Search keyword')) {
             result = { search: 'hello world' };
+          } else if (userMsg.includes('Username')) {
+            result = {};
+            parseFields(userMsg).forEach(f => {
+              if (f.label === 'Username') result[String(f.idx)] = 'lucas';
+              else if (f.label === 'Password') result[String(f.idx)] = 'AI-generated-password';
+              else if (f.label === 'Verification code') result[String(f.idx)] = '123456';
+              else result[String(f.idx)] = '';
+            });
           } else if (userMsg.includes('Full name')) {
             result = {};
             parseFields(userMsg).forEach(f => {
@@ -458,6 +520,54 @@ function parseSurveyQuestions(userMessage) {
     const page = ctx.pages()[0] || await ctx.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e.message || e)));
+    const serviceWorker = ctx.serviceWorkers()[0];
+    await serviceWorker.evaluate(() => {
+      const realFetch = globalThis.fetch.bind(globalThis);
+      function surveyAnswer(field) {
+        const text = String(field.questionText || field.question || field.label || '');
+        if (text.indexOf('网购') >= 0) return '3-5次';
+        if (text.indexOf('品类') >= 0) return '数码产品,服饰鞋包';
+        if (text.indexOf('请留下您的建议') >= 0) return '希望物流更快一些。';
+        if (text.indexOf('2+2') >= 0) return '4';
+        if (text.indexOf('熟悉的语言') >= 0) return 'Python,JavaScript';
+        if (text.indexOf('学号') >= 0) return '2026001';
+        if (text.indexOf('本次服务是否满意') >= 0) return '满意';
+        if (text.indexOf('推荐给朋友') >= 0) return '会';
+        if (text.indexOf('其他建议') >= 0) return '整体不错。';
+        if (text.indexOf('外出就餐') >= 0) return '每周';
+        if (text.indexOf('就餐渠道') >= 0) return '餐厅,外卖';
+        if (text.indexOf('本地餐饮服务的建议') >= 0) return '希望增加更多平价且健康的套餐。';
+        if (text.indexOf('1+1') >= 0) return '2';
+        if (text.indexOf('Rust') >= 0) return 'Rust 的优势是内存安全与高性能并发。';
+        if (text.indexOf('整体产品') >= 0) return '满意';
+        if (text.indexOf('多选') >= 0) return '智能填充,快捷键';
+        if (text.indexOf('新增什么功能') >= 0) return '希望增加团队协作与批量导出功能。';
+        if (text.indexOf('使用频率') >= 0) return '每周';
+        return '';
+      }
+      globalThis.fetch = async (url, opts) => {
+        const u = String(url || '');
+        if (u.indexOf('ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/recommend') >= 0) {
+          const body = JSON.parse((opts && opts.body) || '{}');
+          const result = {};
+          (body.fields || []).forEach((field, idx) => {
+            if (body.surveyMode) result[String(idx)] = surveyAnswer(field);
+            else result[String(idx)] = idx === 0 ? '13800138000' : 'test note';
+          });
+          return new Response(JSON.stringify({ ok: true, result, usage: body.license_key ? undefined : 1, pro: !!body.license_key }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (u.indexOf('ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/status') >= 0) {
+          return new Response(JSON.stringify({ ok: true, pro: false, usage: 1 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return realFetch(url, opts);
+      };
+    });
 
     // Seed storage from a real extension page.
     await page.goto('chrome-extension://' + extId + '/options/options.html');
@@ -474,11 +584,10 @@ function parseSurveyQuestions(userMessage) {
           licenseKey: '',
           apiProvider: 'deepseek',
           apiEndpoint: mockEndpoint,
-          apiKey: 'sk-verify-mock',
           apiModel: 'deepseek-v4-flash',
           aiTotalUsage: 0,
         }, () => {
-          chrome.storage.local.set({ profile: { phone: '15087902089' } }, resolve);
+          chrome.storage.local.set({ profile: { phone: '15087902089', loginPassword: 'S3cret!42', admin_token: 'aff_admin_should_not_leak' }, apiKey: 'sk-verify-mock' }, resolve);
         });
       });
     }, { mockEndpoint });
@@ -565,6 +674,65 @@ function parseSurveyQuestions(userMessage) {
     }));
     ok('role=form inputs filled', filled2.phone === '13800138000' && filled2.note === 'test note', JSON.stringify(filled2));
 
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async (args) => {
+      const { compatBase } = args;
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true,
+          previewMode: true,
+          aiRecommend: false,
+          learningMode: false,
+          licenseActive: true,
+          licenseKey: '',
+          apiProvider: 'custom',
+          apiEndpoint: compatBase,
+          apiModel: 'compat-model',
+          aiTotalUsage: 0,
+        }, () => {
+          chrome.storage.local.set({ profile: { phone: '15087902089', loginPassword: 'S3cret!42', admin_token: 'aff_admin_should_not_leak' }, apiKey: 'sk-verify-mock' }, resolve);
+        });
+      });
+    }, { compatBase: 'http://127.0.0.1:' + port + '/compat/v1' });
+    await page.goto('http://127.0.0.1:' + port + '/two');
+    await page.waitForSelector('input#phone', { timeout: 5000 });
+    await page.locator('input#phone').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const compatPreview = await page.evaluate(() => ({
+      labels: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.textContent),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    ok('custom relay base url normalized and unsupported params retried', compatPreview.values.join(',') === '19900001111,compat relay note', JSON.stringify(compatPreview));
+    await page.click('#aff-confirm');
+    await wait(300);
+    const compatFilled = await page.evaluate(() => ({
+      phone: document.querySelector('input#phone').value,
+      note: document.querySelector('textarea.note').value,
+    }));
+    ok('custom relay compatibility fill applied', compatFilled.phone === '19900001111' && compatFilled.note === 'compat relay note', JSON.stringify(compatFilled));
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true,
+          previewMode: true,
+          aiRecommend: false,
+          learningMode: false,
+          licenseActive: true,
+          licenseKey: '',
+          apiProvider: 'deepseek',
+          apiEndpoint: mockEndpoint,
+          apiModel: 'deepseek-v4-flash',
+          aiTotalUsage: 0,
+        }, resolve);
+      });
+    }, mockEndpoint);
+
     await page.goto('http://127.0.0.1:' + port + '/three');
     await page.waitForSelector('#fullForm', { timeout: 5000 });
     await page.locator('#name').focus();
@@ -604,6 +772,45 @@ function parseSurveyQuestions(userMessage) {
       filled3.lang.join(',') === 'zh,en' &&
       filled3.note === 'plaintext {note} with } brace',
       JSON.stringify(filled3));
+
+    await page.goto('http://127.0.0.1:' + port + '/sensitive');
+    await page.waitForSelector('#sensitiveForm', { timeout: 5000 });
+    await page.locator('#user').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const sensitivePreview = await page.evaluate(() => ({
+      labels: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.textContent),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    ok(
+      'password fields included but one-time codes excluded',
+      sensitivePreview.labels.join(',') === 'Username,Password' && sensitivePreview.values.join(',') === 'lucas,********',
+      JSON.stringify(sensitivePreview)
+    );
+    await page.click('.aff-reveal-btn');
+    const passwordShown = await page.evaluate(() => ({
+      value: Array.from(document.querySelectorAll('.aff-preview-item')).find(row => row.querySelector('.aff-preview-label') && row.querySelector('.aff-preview-label').textContent === 'Password')?.querySelector('.aff-preview-value')?.textContent || '',
+      button: document.querySelector('.aff-reveal-btn') ? document.querySelector('.aff-reveal-btn').textContent : '',
+      pressed: document.querySelector('.aff-reveal-btn') ? document.querySelector('.aff-reveal-btn').getAttribute('aria-pressed') : '',
+    }));
+    ok('password preview can reveal local plaintext on demand', passwordShown.value === 'S3cret!42' && passwordShown.button === '隐藏' && passwordShown.pressed === 'true', JSON.stringify(passwordShown));
+    await page.click('.aff-reveal-btn');
+    const passwordHidden = await page.evaluate(() => ({
+      value: Array.from(document.querySelectorAll('.aff-preview-item')).find(row => row.querySelector('.aff-preview-label') && row.querySelector('.aff-preview-label').textContent === 'Password')?.querySelector('.aff-preview-value')?.textContent || '',
+      button: document.querySelector('.aff-reveal-btn') ? document.querySelector('.aff-reveal-btn').textContent : '',
+      pressed: document.querySelector('.aff-reveal-btn') ? document.querySelector('.aff-reveal-btn').getAttribute('aria-pressed') : '',
+    }));
+    ok('password preview can hide plaintext again', passwordHidden.value === '********' && passwordHidden.button === '显示' && passwordHidden.pressed === 'false', JSON.stringify(passwordHidden));
+    await page.click('#aff-confirm');
+    await wait(300);
+    const sensitiveFilled = await page.evaluate(() => ({
+      username: document.querySelector('#user').value,
+      password: document.querySelector('#pass').value,
+      otp: document.querySelector('#otp').value,
+    }));
+    ok('password fields filled from profile while otp stays empty', sensitiveFilled.username === 'lucas' && sensitiveFilled.password === 'S3cret!42' && sensitiveFilled.otp === '', JSON.stringify(sensitiveFilled));
 
     await page.goto('http://127.0.0.1:' + port + '/dynamic');
     await page.waitForSelector('#dynForm', { timeout: 5000 });
@@ -812,10 +1019,11 @@ function parseSurveyQuestions(userMessage) {
           licenseKey: "TEST-PRO-KEY",
           apiProvider: "deepseek",
           apiEndpoint: mockEndpoint,
-          apiKey: "sk-verify-mock",
           apiModel: "deepseek-v4-flash",
           aiTotalUsage: 20,
-        }, resolve);
+        }, () => {
+          chrome.storage.local.set({ apiKey: "sk-verify-mock" }, resolve);
+        });
       });
     }, mockEndpoint);
     const sw = ctx.serviceWorkers()[0];
@@ -824,6 +1032,12 @@ function parseSurveyQuestions(userMessage) {
       globalThis.fetch = async (url, opts) => {
         const u = String(url || "");
         if (u.indexOf("ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/recommend") >= 0) {
+          const body = JSON.parse((opts && opts.body) || "{}");
+          if (!body.license_key) {
+            return new Response(JSON.stringify({ ok: false, error: "quota_exhausted", usage: 10, remaining: 0 }), {
+              status: 429, headers: { "Content-Type": "application/json" },
+            });
+          }
           return new Response(JSON.stringify({ ok: true, usage: 20, result: { "0": "13800138000", "1": "test note" } }), {
             status: 200, headers: { "Content-Type": "application/json" },
           });
@@ -847,7 +1061,7 @@ function parseSurveyQuestions(userMessage) {
       toast: Array.from(document.querySelectorAll(".aff-toast")).map(x => x.textContent).join("|"),
       values: Array.from(document.querySelectorAll(".aff-preview-value")).map(x => x.textContent),
     }));
-    ok("pro key bypasses 10-use quota", proQuota.toast.indexOf("已用完") < 0 && proQuota.values.length >= 1, JSON.stringify(proQuota));
+    ok("server-confirmed pro bypasses 10-use quota", proQuota.toast.indexOf("已用完") < 0 && proQuota.values.length >= 1, JSON.stringify(proQuota));
 
     // Free user at the quota limit must still be blocked.
     await page.goto("chrome-extension://" + extId + "/options/options.html");

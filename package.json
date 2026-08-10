@@ -1,0 +1,14 @@
+{
+  "name": "ai-form-filler-extension",
+  "version": "1.2.8",
+  "private": true,
+  "scripts": {
+    "check": "node --check background.js && node --check content.js && node --check options/options.js && node --check popup/popup.js && node --check cloudbase/index.js",
+    "test:e2e": "node tools/verify-fill.js",
+    "test:cloudbase": "node --check cloudbase/index.js",
+    "deploy:cloudbase": "powershell -ExecutionPolicy Bypass -File ./deploy.ps1"
+  },
+  "devDependencies": {
+    "playwright-core": "1.40.0"
+  }
+}

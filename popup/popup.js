@@ -46,11 +46,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (cq) cq.textContent = data.licenseActive ? '不限' : (Math.min(data.customFieldCount || 0, 5) + ' / 5');
     });
 
-    chrome.storage.sync.get(['apiKey', 'apiEndpoint'], (d2) => {
-      const hasApi = !!(d2.apiKey && d2.apiEndpoint);
-      as.textContent = hasApi ? '已配置' : '未配置';
-      as.className = hasApi ? '' : 'muted';
-      chrome.storage.local.get(['profile'], (lp) => {
+    chrome.storage.sync.get(['apiEndpoint'], (d2) => {
+      chrome.storage.local.get(['profile', 'apiKey'], (lp) => {
+        const hasApi = !!(lp.apiKey && d2.apiEndpoint);
+        as.textContent = hasApi ? '已配置' : '未配置';
+        as.className = hasApi ? '' : 'muted';
         const profile = lp.profile || {};
         const count = Object.values(profile).filter(v => v).length;
         pf.textContent = count + ' 个字段';

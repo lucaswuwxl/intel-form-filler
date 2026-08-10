@@ -2,9 +2,10 @@
 __pycache__/
 *.pyc
 .env
+**/.env
 *.zip
 temp_*.py
 bug_fix*.py
 node_modules/
-.dev.vars
+**/.cache/
 release/

@@ -12,7 +12,7 @@
 
 - 个人信息档案（姓名、邮箱、电话、公司、职位、地址、网站、微信及自定义字段）
 - API Key、模型配置、扩展设置、使用次数计数
-- 以上数据仅保存在你的浏览器（chrome.storage.sync / chrome.storage.local），我们无法读取。
+- API Key 与个人信息档案保存在你的浏览器本地（chrome.storage.local）；模型配置、扩展设置与用量计数保存在浏览器扩展存储中。我们无法读取。
 
 ### 基础填充
 
@@ -54,7 +54,7 @@
 
 - AI 服务商：由你自行选择并配置，请求内容按服务商隐私政策处理。
 - 腾讯云 CloudBase：提供云函数与云数据库。
-- 浏览器（Chrome）：chrome.storage.sync 由 Google 同步服务承载。
+- 浏览器（Chrome）：部分非敏感扩展设置可由 chrome.storage.sync 通过 Google 同步服务承载；API Key 与个人信息档案不使用同步存储。
 
 ## 7. 政策更新
 

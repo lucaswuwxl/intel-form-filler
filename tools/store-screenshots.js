@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 
-const EXT_PATH = 'C:/Users/lucas/Documents/创业idea/ai-form-filler';
+const EXT_PATH = process.env.EXT_PATH || path.resolve(__dirname, '..');
 const ASSETS_DIR = path.join(EXT_PATH, 'store-assets');
 const SCREENSHOT_DIR = path.join(ASSETS_DIR, 'screenshots');
 const OUT = {
@@ -195,14 +195,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
           licenseKey: '',
           apiProvider: 'deepseek',
           apiEndpoint: mockEndpoint,
-          apiKey: 'sk-demo-mock-key',
           apiModel: 'deepseek-v4-flash',
           totalCount: 12,
           aiTotalUsage: 3,
         }, resolve);
       });
       await new Promise((resolve) => {
-        chrome.storage.local.set({ profile }, resolve);
+        chrome.storage.local.set({ profile, apiKey: 'sk-demo-mock-key' }, resolve);
       });
     }, { mockEndpoint, profile: {"name":"李想","email":"xiang.li@example.com","phone":"13800138000","company":"星辰科技","position":"产品设计师","address":"上海市浦东新区张江高科园区","website":"https://xiangli.example.com","wechat":"xiangli_design","爱好":"摄影、手绘、城市漫步","自我介绍":"热爱设计的体验设计师，关注效率工具与智能化产品","常用语言":"中文","所在城市":"上海"} });
 

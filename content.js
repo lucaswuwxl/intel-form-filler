@@ -46,15 +46,141 @@
     return aiTotalUsage || 0;
   }
 
+  function fieldTextHint(el, label) {
+    var parts = [
+      el.type || '',
+      el.name || '',
+      el.id || '',
+      el.placeholder || '',
+      el.getAttribute('aria-label') || '',
+      el.getAttribute('autocomplete') || '',
+      label || '',
+    ];
+    if (el.labels && el.labels.length) {
+      Array.prototype.forEach.call(el.labels, function(l) { parts.push(l.textContent || ''); });
+    }
+    var nearestLabel = el.closest && el.closest('label');
+    if (nearestLabel) parts.push(nearestLabel.textContent || '');
+    return parts.join(' ').toLowerCase();
+  }
+
+  function isSensitiveField(el, label) {
+    if (!el) return false;
+    var hint = fieldTextHint(el, label);
+    if (/(^|\s)(one-time-code|cc-number|cc-csc|cc-exp|cc-name)(\s|$)/.test(hint)) return true;
+    return /验证码|校验码|动态码|信用卡|银行卡|支付密码|交易密码|otp|2fa|mfa|verification code|security code|cvv|cvc|credit card|card number|(^|[\s_-])pin([\s_-]|$)/.test(hint);
+  }
+
+  function fieldDescriptorHint(field) {
+    if (!field) return '';
+    return [
+      field.type || '',
+      field.name || '',
+      field.id || '',
+      field.placeholder || '',
+      field.label || '',
+      field.questionText || '',
+    ].join(' ').toLowerCase();
+  }
+
+  function isPasswordFieldDescriptor(field) {
+    var hint = fieldDescriptorHint(field);
+    return !!field && (String(field.type || '').toLowerCase() === 'password' || /密码|口令|password|pwd/.test(hint));
+  }
+
+  function isPasswordProfileKey(key) {
+    return /密码|口令|password|pwd/.test(String(key || '').toLowerCase());
+  }
+
+  function normalizeProfileKey(key) {
+    return String(key || '').toLowerCase().replace(/[\s:：*（）()\-_/\\]+/g, '');
+  }
+
+  function isSensitiveProfileKey(key) {
+    var raw = String(key || '').toLowerCase();
+    var norm = normalizeProfileKey(key);
+    if (isPasswordProfileKey(key)) return true;
+    if (/令牌|密钥|私钥|许可证|激活码|管理员/.test(raw)) return true;
+    return /token|secret|apikey|authorization|bearer|license|licence|privatekey|accesskey|admintoken|adminkey/.test(norm);
+  }
+
+  function getProfilePasswordValues(profile) {
+    return Object.keys(profile || {}).filter(isPasswordProfileKey).map(function(k) {
+      var v = profile[k];
+      return v === undefined || v === null ? '' : String(v);
+    }).filter(function(v) { return v.length > 0; });
+  }
+
+  function redactProfileForLog(profile) {
+    var copy = {};
+    Object.keys(profile || {}).forEach(function(k) {
+      copy[k] = isSensitiveProfileKey(k) ? '********' : profile[k];
+    });
+    return copy;
+  }
+
+  function profileWithoutSensitiveValues(profile) {
+    var out = {};
+    Object.keys(profile || {}).forEach(function(k) {
+      if (!isSensitiveProfileKey(k)) out[k] = profile[k];
+    });
+    return out;
+  }
+
+  function getPasswordValueForField(field, profile) {
+    var entries = Object.keys(profile || {}).filter(isPasswordProfileKey).map(function(k) {
+      return { key: k, normKey: normalizeFieldKey(k), value: profile[k] };
+    }).filter(function(e) {
+      return e.value !== undefined && e.value !== null && String(e.value).length > 0;
+    });
+    if (!entries.length) return '';
+    var fieldHint = normalizeFieldKey(fieldDescriptorHint(field));
+    var matched = entries.find(function(e) {
+      return e.normKey && fieldHint && (fieldHint.indexOf(e.normKey) !== -1 || e.normKey.indexOf(fieldHint) !== -1);
+    });
+    return String((matched || entries[0]).value);
+  }
+
+  function filterPasswordResults(fields, result, profile) {
+    var passwordValues = getProfilePasswordValues(profile);
+    Object.keys(result || {}).forEach(function(k) {
+      var field = findFieldByKey(fields, k);
+      if (!isPasswordFieldDescriptor(field)) return;
+      var value = result[k];
+      var valueStr = value === undefined || value === null ? '' : String(value);
+      if (!passwordValues.some(function(pv) { return pv === valueStr; })) {
+        delete result[k];
+      }
+    });
+    return result;
+  }
+
+  function mergePasswordProfileResults(fields, result, profile) {
+    fields.forEach(function(field, i) {
+      if (!isPasswordFieldDescriptor(field)) return;
+      var value = getPasswordValueForField(field, profile);
+      if (value) result[String(i)] = value;
+    });
+    return result;
+  }
+
+  function isVisibleControl(el) {
+    if (!el || el.disabled || el.readOnly || isSensitiveField(el)) return false;
+    const rect = el.getBoundingClientRect();
+    return el.isContentEditable || el.type === 'radio' || el.type === 'checkbox' || rect.width >= 20 || rect.height >= 20;
+  }
+
+  function getVisibleControls(container) {
+    return Array.from(container.querySelectorAll(FIELD_SELECTOR)).filter(isVisibleControl);
+  }
+
   function extractFields(form) {
     const fields = [];
-    const inputs = form.querySelectorAll(FIELD_SELECTOR);
+    const inputs = getVisibleControls(form);
     inputs.forEach((el, idx) => {
-      if (el.disabled || el.readOnly) return;
-      const rect = el.getBoundingClientRect();
-      if (el.type !== 'radio' && el.type !== 'checkbox' && rect.width < 20 && rect.height < 20) return;
       const isEditable = el.isContentEditable;
       const label = findLabel(el, form);
+      if (isSensitiveField(el, label)) return;
       fields.push({
         index: idx,
         tag: el.tagName.toLowerCase(),
@@ -111,7 +237,7 @@
     return options.join(', ');
   }
 function triggerGlow(form) {
-    var inputs = form.querySelectorAll(FIELD_SELECTOR);
+    var inputs = getVisibleControls(form);
     inputs.forEach(function(el, i) {
       setTimeout(function() {
         el.classList.add('aff-glow');
@@ -284,13 +410,6 @@ function triggerGlow(form) {
       }
       // No title marker found: keep the innermost candidate.
       return !candidates.some(function(other) { return other !== node && node.contains(other); });
-    });
-  }
-
-  function getVisibleControls(container) {
-    return Array.from(container.querySelectorAll(FIELD_SELECTOR)).filter(function(el) {
-      const rect = el.getBoundingClientRect();
-      return el.isContentEditable || el.type === 'radio' || el.type === 'checkbox' || rect.width >= 20 || rect.height >= 20;
     });
   }
 
@@ -493,6 +612,7 @@ function triggerGlow(form) {
     if (!input) return;
     var t = input.type;
     if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'reset') return;
+    if (isSensitiveField(input)) return;
     var container = input.closest('form, [role="form"]');
     if (!container) container = findSurveyContainer(input);
     if (!container) container = findFormContainer(input);
@@ -523,6 +643,7 @@ function triggerGlow(form) {
 
   function isFillableElement(el) {
     if (!el || !el.closest) return false;
+    if (el.disabled || el.readOnly || isSensitiveField(el)) return false;
     if (el.isContentEditable) return true;
     var tag = el.tagName;
     if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
@@ -546,7 +667,7 @@ function triggerGlow(form) {
       }
       return null;
     }
-    var rawList = Array.prototype.slice.call(form.querySelectorAll(FIELD_SELECTOR));
+    var rawList = getVisibleControls(form);
     var ri = rawList.indexOf(el);
     if (ri >= 0) {
       for (var j = 0; j < fields.length; j++) {
@@ -579,34 +700,43 @@ function triggerGlow(form) {
       if (btn.classList.contains('aff-loading')) btn.innerHTML = '<span class="aff-spinner"></span> AI 生成中...';
     }, 400);
     try {
-      const storage = await chrome.storage.sync.get(['apiEndpoint','apiKey','apiModel','aiRecommend','licenseActive','licenseKey']);
-      const localProfile = await new Promise(function(resolve) {
-        chrome.storage.local.get(['profile'], function(d) { resolve(d.profile || {}); });
+      const storage = await chrome.storage.sync.get(['apiEndpoint','apiModel','aiRecommend','licenseKey']);
+      const localData = await new Promise(function(resolve) {
+        chrome.storage.local.get(['profile', 'apiKey'], function(d) { resolve(d || {}); });
       });
-      storage.profile = localProfile;
+      storage.profile = localData.profile || {};
+      storage.apiKey = localData.apiKey || '';
       if ((!storage.apiKey || !storage.apiEndpoint)) {
         showToast('请先在扩展设置中配置 API Key', true);
         return;
       }
       const profile = storage.profile || {};
-      const isPro = storage.licenseActive === true || !!(storage.licenseKey && String(storage.licenseKey).trim());
+      const profileForAI = profileWithoutSensitiveValues(profile);
       const aiRecommendOn = storage.aiRecommend === true;
-      const recommendMode = surveyMode ? false : (aiRecommendOn && (isPro || getAiTotalCount() < FREE_AI_TOTAL_LIMIT));
-      if (surveyMode && !isPro && getAiTotalCount() >= FREE_AI_TOTAL_LIMIT) {
-        showToast('问卷作答次数已用完（共 ' + FREE_AI_TOTAL_LIMIT + ' 次），解锁 Pro 后可无限使用', true);
-        return;
+      const recommendMode = surveyMode || aiRecommendOn;
+      console.log('[AIFF] Profile sent to AI:', JSON.stringify(redactProfileForLog(profileForAI)));
+      let effectiveRecommendMode = recommendMode;
+      let rawResult;
+      try {
+        rawResult = await callAI(storage, fields, profileForAI, recommendMode, surveyMode);
+      } catch (err) {
+        const msg = err && err.message ? err.message : '';
+        if (!surveyMode && recommendMode && aiRecommendOn && /(quota_exhausted|rate_limited)/.test(msg)) {
+          showToast('AI 推荐次数已用完，已切换为档案匹配填充', false);
+          effectiveRecommendMode = false;
+          rawResult = await callAI(storage, fields, profileForAI, false, false);
+        } else {
+          throw err;
+        }
       }
-      if (aiRecommendOn && !recommendMode) {
-        showToast('AI 推荐次数已用完（共 ' + FREE_AI_TOTAL_LIMIT + ' 次），已切换为档案匹配填充，解锁 Pro 后可无限推荐', false);
-      }
-      console.log('[AIFF] Profile sent to AI:', JSON.stringify(profile));
-      const rawResult = await callAI(storage, fields, profile, recommendMode, surveyMode);
       const result = normalizeResultKeys(fields, rawResult);
+      filterPasswordResults(fields, result, profile);
+      mergePasswordProfileResults(fields, result, profile);
       if (!result || Object.keys(result).length === 0) {
         showToast('AI 未返回有效结果，请重试', true);
         return;
       }
-      if (!recommendMode && aiRecommendOn && !isPro) {
+      if (!surveyMode && !effectiveRecommendMode && aiRecommendOn) {
         const profileVals = Object.keys(profile).map(function(k) { return profile[k]; }).filter(function(v) { return v && String(v).length > 0; });
         Object.keys(result).forEach(function(k) {
           if (!profileVals.some(function(pv) { return pv === result[k]; })) delete result[k];
@@ -617,16 +747,12 @@ function triggerGlow(form) {
         }
       }
       if (previewMode) {
-        await showPreview(fields, result, form, btn, profile, surveyMode, isPro);
+        await showPreview(fields, result, form, btn, profile, surveyMode);
       } else {
         applyFill(fields, result, form);
         if (!surveyMode) autoLearnFromAI(result, profile, fields);
         incrementDailyCount();
         if (!surveyMode) attachLearningListener(form);
-        if (surveyMode && !isPro) {
-          aiTotalUsage = getAiTotalCount() + 1;
-          chrome.storage.sync.set({ aiTotalUsage: aiTotalUsage });
-        }
         showToast('已填充 ' + Object.keys(result).length + ' 个字段');
       }
     } catch (err) {
@@ -743,7 +869,7 @@ function triggerGlow(form) {
         }
         if (!el && field.index < inputArr.length) el = inputArr[field.index];
       }
-      console.log('[AIFF] filling field', idx, 'name:', field.name, 'value:', (typeof value === 'string' ? value.slice(0,50) : String(value).slice(0,50)));
+      console.log('[AIFF] filling field', idx, 'name:', field.name, 'value:', isPasswordFieldDescriptor(field) ? '********' : (typeof value === 'string' ? value.slice(0,50) : String(value).slice(0,50)));
       if (!el) continue;
       if (el.tagName === 'SELECT') {
         if (el.multiple) {
@@ -791,6 +917,7 @@ function triggerGlow(form) {
           ? groupEls.filter(function(c) { return c.type === 'checkbox'; })
           : Array.prototype.filter.call(form.querySelectorAll('input[type="checkbox"]'), function(c) { return c.name === field.name; });
         var matchedAny = false;
+        cbs.forEach(function(cb) { cb.checked = false; });
         for (var vi = 0; vi < vals.length; vi++) {
           var v = vals[vi].trim();
           for (var cbi = 0; cbi < cbs.length; cbi++) {
@@ -854,7 +981,7 @@ function triggerGlow(form) {
       document.addEventListener("mouseup", onUp);
     });
   }
-  function showPreview(fields, result, form, btn, profile, surveyMode, isPro) {
+  function showPreview(fields, result, form, btn, profile, surveyMode) {
     return new Promise(function(resolve) {
       const overlay = document.createElement('div');
       overlay.className = 'aff-preview-overlay';
@@ -873,12 +1000,19 @@ function triggerGlow(form) {
         const label = field.questionText || field.label || field.placeholder || field.name || '字段 ' + idx;
         var val = result[idxStr];
         if (!val) continue;
+        var isPasswordPreview = isPasswordFieldDescriptor(field);
+        var displayVal = isPasswordPreview ? '********' : val;
+        var valueClass = 'aff-preview-value' + (isPasswordPreview ? ' aff-password-value' : '');
+        var valueAttr = isPasswordPreview ? ' data-idx="' + escapeHtml(idxStr) + '" data-hidden="true"' : '';
+        var copyButton = isPasswordPreview ? '' : '<button class="aff-copy-btn" data-val="' + escapeHtml(val) + '" title="复制">&#9112;</button>';
+        var revealButton = isPasswordPreview ? '<button class="aff-reveal-btn" data-idx="' + escapeHtml(idxStr) + '" aria-pressed="false" title="显示密码明文">显示</button>' : '';
         itemsHtml += '<div class="aff-preview-item">' +
           '<input type="checkbox" class="aff-preview-check" data-idx="' + idxStr + '" checked>' +
           '<span class="aff-preview-label">' + escapeHtml(label) + '</span>' +
-          '<span class="aff-preview-value">' + escapeHtml(val) + '</span>' +
+          '<span class="' + valueClass + '"' + valueAttr + '>' + escapeHtml(displayVal) + '</span>' +
           (isFromProfile(val) ? ' <span class="aff-badge aff-badge-profile">档案</span>' : ' <span class="aff-badge aff-badge-ai">AI推荐</span>') +
-          '<button class="aff-copy-btn" data-val="' + escapeHtml(val) + '" title="复制">&#9112;</button>' +
+          revealButton +
+          copyButton +
           '</div>';
       }
       overlay.innerHTML = '<div class="aff-preview">' +
@@ -901,6 +1035,29 @@ function triggerGlow(form) {
           
         });
       });
+      overlay.querySelectorAll('.aff-reveal-btn').forEach(function(revealBtn) {
+        revealBtn.addEventListener('click', function(e) {
+          e.stopPropagation(); e.preventDefault();
+          var idx = revealBtn.getAttribute('data-idx');
+          var row = revealBtn.closest('.aff-preview-item');
+          var valueEl = row ? row.querySelector('.aff-preview-value') : null;
+          if (!valueEl) return;
+          var isShown = revealBtn.getAttribute('aria-pressed') === 'true';
+          if (isShown) {
+            valueEl.textContent = '********';
+            valueEl.setAttribute('data-hidden', 'true');
+            revealBtn.setAttribute('aria-pressed', 'false');
+            revealBtn.setAttribute('title', '显示密码明文');
+            revealBtn.textContent = '显示';
+          } else {
+            valueEl.textContent = result[idx] || '';
+            valueEl.setAttribute('data-hidden', 'false');
+            revealBtn.setAttribute('aria-pressed', 'true');
+            revealBtn.setAttribute('title', '隐藏密码明文');
+            revealBtn.textContent = '隐藏';
+          }
+        });
+      });
       // Click on value to show full text
       overlay.querySelectorAll('.aff-preview-value').forEach(function(v) {
         v.addEventListener('click', function(e) { e.stopPropagation(); e.preventDefault();
@@ -921,10 +1078,6 @@ function triggerGlow(form) {
         if (!surveyMode) autoLearnFromAI(filtered, profile, fields);
         incrementDailyCount();
         if (!surveyMode) attachLearningListener(form);
-        if (surveyMode && !isPro) {
-          aiTotalUsage = getAiTotalCount() + 1;
-          chrome.storage.sync.set({ aiTotalUsage: aiTotalUsage });
-        }
         var cnt = Object.keys(filtered).length;
         showToast(surveyMode ? ('已生成 ' + cnt + ' 个作答') : ('已填充 ' + cnt + ' 个字段'));
         resolve(true);

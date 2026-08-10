@@ -154,11 +154,12 @@
 
 .aff-drag-grip{color:#6a6a8a;font-size:12px;line-height:1;flex-shrink:0;cursor:move}
 .aff-preview.aff-dragging{user-select:none;cursor:move}
-.aff-preview-item{display:grid;grid-template-columns:16px 70px 1fr auto auto;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #2a2a3e;color:#e0e0e0;font-weight:normal}
+.aff-preview-item{display:grid;grid-template-columns:16px 70px minmax(0,1fr) auto auto auto;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #2a2a3e;color:#e0e0e0;font-weight:normal}
 .aff-preview-item:last-child{border-bottom:none}
 .aff-preview-check{width:14px;height:14px;accent-color:#5a5aff;cursor:pointer;margin:0}
 .aff-preview-item .aff-preview-label{color:#888;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:normal}
-.aff-preview-item .aff-preview-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c0c0c0;font-weight:normal;cursor:pointer}`n.aff-preview-right{display:flex;align-items:center;gap:4px;flex-shrink:0}
+.aff-preview-item .aff-preview-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c0c0c0;font-weight:normal;cursor:pointer}
+.aff-preview-item .aff-password-value{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;letter-spacing:0}
 .aff-preview-actions {
   display: flex;
   gap: 10px;
@@ -202,12 +203,11 @@
 
 
 .aff-preview-item .aff-badge{flex-shrink:0}
-.aff-copy-btn{flex-shrink:0;width:18px;margin-left:4px;height:18px;border:1px solid #3a3a5e;border-radius:3px;background:#1a1a2e;color:#777;cursor:pointer;font-size:10px;display:flex;align-items:center;justify-content:center;padding:0;line-height:1}
-.aff-copy-btn:hover{color:#c0c0ff;border-color:#5a5aff;background:#2a2a3e}
-
-.aff-preview-item .aff-badge{flex-shrink:0}
-.aff-copy-btn{flex-shrink:0;width:18px;margin-left:4px;height:18px;border:1px solid #3a3a5e;border-radius:3px;background:#1a1a2e;color:#777;cursor:pointer;font-size:10px;display:inline-flex;align-items:center;justify-content:center;padding:0;line-height:1;vertical-align:middle}
-.aff-copy-btn:hover{color:#c0c0ff;border-color:#5a5aff;background:#2a2a3e}
+.aff-copy-btn,.aff-reveal-btn{flex-shrink:0;height:20px;border:1px solid #3a3a5e;border-radius:3px;background:#1a1a2e;color:#777;cursor:pointer;font-size:10px;display:inline-flex;align-items:center;justify-content:center;padding:0;line-height:1;vertical-align:middle}
+.aff-copy-btn{width:20px}
+.aff-reveal-btn{width:36px}
+.aff-copy-btn:hover,.aff-reveal-btn:hover{color:#c0c0ff;border-color:#5a5aff;background:#2a2a3e}
+.aff-reveal-btn[aria-pressed="true"]{color:#f0d28a;border-color:#7a6335;background:#2a2418}
 
 
 

@@ -1,9 +1,10 @@
 {
   "envId": "ai-app-form-pro-d4fboiry25093ce2",
-  "functionRoot": "cloudbase",
+  "functionRoot": ".",
   "functions": [
     {
       "name": "ai-form-filler",
+      "dir": "cloudbase",
       "handler": "index.main",
       "runtime": "Nodejs18.15",
       "timeout": 60,

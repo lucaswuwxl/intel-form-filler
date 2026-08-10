@@ -67,7 +67,6 @@ document.addEventListener('DOMContentLoaded', () => {
       ae.value = PROVIDERS[savedProvider].url;
       am.value = PROVIDERS[savedProvider].model;
     }
-    ak.value = data.apiKey || '';
     ar.checked = data.aiRecommend === true;
     if (data.licenseKey) licKey.value = data.licenseKey;
     if (data.licenseActive) {
@@ -82,7 +81,10 @@ document.addEventListener('DOMContentLoaded', () => {
     lm.checked = data.learningMode !== false;
     pm.checked = data.previewMode !== false;
 
-    chrome.storage.local.get(['profile'], (lp) => {
+    chrome.storage.local.get(['profile', 'apiKey'], (lp) => {
+      ak.value = lp.apiKey || data.apiKey || '';
+      if (data.apiKey && !lp.apiKey) chrome.storage.local.set({ apiKey: data.apiKey });
+      if (data.apiKey) chrome.storage.sync.remove(['apiKey']);
       const profile = lp.profile || {};
       defaultIds.forEach((fid) => {
         const el = document.getElementById(fid);
@@ -155,6 +157,76 @@ document.addEventListener('DOMContentLoaded', () => {
     return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
+  function normalizeChatCompletionsEndpoint(endpoint) {
+    var raw = String(endpoint || '').trim();
+    if (!raw) return raw;
+    if (!/^https?:\/\//i.test(raw)) {
+      raw = /^(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(raw) ? 'http://' + raw : 'https://' + raw;
+    }
+    try {
+      var url = new URL(raw);
+      var path = url.pathname.replace(/\/+$/, '');
+      if (!path || path === '/') {
+        url.pathname = '/v1/chat/completions';
+      } else if (/\/(v1|compatible-mode\/v1|api\/paas\/v4)$/i.test(path)) {
+        url.pathname = path + '/chat/completions';
+      } else {
+        url.pathname = path;
+      }
+      return url.toString();
+    } catch (e) {
+      return raw;
+    }
+  }
+
+  function compactErrorBody(text) {
+    var s = String(text || '').replace(/\s+/g, ' ').trim();
+    try {
+      var json = JSON.parse(text);
+      if (json && json.error) {
+        if (typeof json.error === 'string') s = json.error;
+        else if (json.error.message) s = json.error.message;
+      } else if (json && json.message) {
+        s = json.message;
+      }
+    } catch (e) {}
+    return s.slice(0, 160);
+  }
+
+  function shouldRetryChatStatus(status) {
+    return status === 400 || status === 404 || status === 422 || status === 500;
+  }
+
+  function buildChatRequestVariants(model, userContent) {
+    var m = model || 'gpt-4o-mini';
+    var messages = [{ role: 'user', content: userContent }];
+    return [
+      { name: 'standard', body: { model: m, messages: messages, temperature: 0.1, max_tokens: 16 } },
+      { name: 'no_temperature', body: { model: m, messages: messages, max_tokens: 16 } },
+      { name: 'max_completion_tokens', body: { model: m, messages: messages, max_completion_tokens: 16 } },
+      { name: 'minimal', body: { model: m, messages: messages } },
+    ];
+  }
+
+  async function testCompatibleChatCompletion(endpoint, apiKey, model) {
+    var url = normalizeChatCompletionsEndpoint(endpoint);
+    var variants = buildChatRequestVariants(model, 'Say "ok" only.');
+    var errors = [];
+    for (var i = 0; i < variants.length; i++) {
+      var variant = variants[i];
+      var res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
+        body: JSON.stringify(variant.body),
+      });
+      if (res.ok) return { ok: true, url: url };
+      var text = await res.text();
+      errors.push('HTTP ' + res.status + ' (' + variant.name + '): ' + compactErrorBody(text));
+      if (!shouldRetryChatStatus(res.status)) break;
+    }
+    return { ok: false, url: url, error: errors.join(' | ') };
+  }
+
   tk.addEventListener('click', () => {
     const isPw = ak.type === 'password';
     ak.type = isPw ? 'text' : 'password';
@@ -164,16 +236,18 @@ document.addEventListener('DOMContentLoaded', () => {
   tb.addEventListener('click', async () => {
     tr.textContent = '测试中...';
     tr.className = 'test-result';
-    const ep = ae.value.trim(), key = ak.value.trim(), model = am.value.trim();
+    const ep = normalizeChatCompletionsEndpoint(ae.value), key = ak.value.trim(), model = am.value.trim();
     if (!ep || !key) { tr.textContent = '请填写 API 地址和 Key'; tr.className = 'test-result error'; return; }
     try {
-      const res = await fetch(ep, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-        body: JSON.stringify({ model: model || 'gpt-4o-mini', messages: [{ role: 'user', content: 'Say "ok" only.' }], max_tokens: 5 }),
-      });
-      if (res.ok) { tr.textContent = '✔ 连接成功'; tr.className = 'test-result success'; }
-      else { tr.textContent = '✘ HTTP ' + res.status; tr.className = 'test-result error'; }
+      const res = await testCompatibleChatCompletion(ep, key, model);
+      if (res.ok) {
+        ae.value = res.url;
+        tr.textContent = '✔ 连接成功';
+        tr.className = 'test-result success';
+      } else {
+        tr.textContent = '✘ ' + (res.error || '连接失败');
+        tr.className = 'test-result error';
+      }
     } catch (err) {
       tr.textContent = '✘ ' + err.message;
       tr.className = 'test-result error';
@@ -322,16 +396,18 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     Object.assign(profile, customFields);
+    const normalizedEndpoint = normalizeChatCompletionsEndpoint(ae.value);
+    ae.value = normalizedEndpoint;
     chrome.storage.sync.set({
-      apiEndpoint: ae.value.trim(),
-      apiKey: ak.value.trim(),
+      apiEndpoint: normalizedEndpoint,
       apiModel: am.value.trim(),
       apiProvider: ap.value,
       previewMode: pm.checked,
       learningMode: lm.checked,
       aiRecommend: ar.checked,
     });
-    chrome.storage.local.set({ profile: profile }, () => {
+    chrome.storage.sync.remove(['apiKey']);
+    chrome.storage.local.set({ profile: profile, apiKey: ak.value.trim() }, () => {
       sm.textContent = '✔ 已保存';
       sm.classList.add('visible');
       setTimeout(() => sm.classList.remove('visible'), 2000);
