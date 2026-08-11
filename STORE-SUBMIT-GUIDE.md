@@ -1,4 +1,4 @@
-# Chrome Web Store 上架提交包（可直接照抄）
+﻿# Chrome Web Store 上架提交包（可直接照抄）
 
 > 已核验：ZIP 包、5 张截图、3 张宣传图、隐私政策 URL 均就绪。以下内容按后台页面顺序整理，可直接复制粘贴。
 
@@ -19,13 +19,13 @@ AI Form Filler - 智能填表助手
 ### 简短描述 Summary（132 字符内）
 
 ```
-一键识别网页表单，AI 智能填充。支持自定义个人信息档案，兼容常见 OpenAI-compatible API，隐私优先，数据直连你配置的 API。
+一键识别网页表单，AI 智能填充。支持自定义个人信息档案，兼容常见聊天补全 API，隐私优先，数据直连你配置的 API。
 ```
 
 ### 详细描述 Detailed description
 
 ```
-一键识别网页表单，AI 自动填写。支持自定义个人信息档案，兼容常见 OpenAI-compatible API，并支持自定义模型服务地址。
+一键识别网页表单，AI 自动填写。支持自定义个人信息档案，兼容常见聊天补全 API，并支持自定义模型服务地址。
 
 你的数据你做主
 - 基础填充直接发送到你配置的 AI 服务商，不经过我们的服务器。
@@ -37,7 +37,7 @@ AI Form Filler - 智能填表助手
 - 自定义档案：8 个常用字段 + 自定义字段；免费版 5 个，Pro 无限
 - 预览模式：填充前预览并逐条勾选
 - 快捷键：Ctrl+Shift+X 一键填充
-- 多模型兼容：可选择内置服务商，也可填写自定义 OpenAI-compatible API
+- 多模型兼容：可选择内置服务商，也可填写自定义模型服务地址
 - 学习模式（Pro）：AI 生成的字段内容可自动保存到档案
 - 免费额度：AI 推荐共 10 次（终身）；基础档案匹配填充不限次数；Pro 解锁无限 AI 推荐与无限自定义字段
 
@@ -52,7 +52,7 @@ AI Form Filler - 智能填表助手
 - 基础填充直连你配置的 AI 服务商
 - AI 推荐经许可证后端校验后转发，不存储表单内容
 - Pro 激活记录激活码、设备标识、IP 与 Chrome 账号信息，用于防滥用与售后
-- 完整隐私政策见 https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
+- 完整隐私政策见 https://ai-form-filler-license.lucaswxl.workers.dev/privacy
 ```
 
 ### 单一用途说明 Single purpose
@@ -74,7 +74,7 @@ AI Form Filler - 智能填表助手
 ### 隐私政策 URL
 
 ```
-https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
+https://ai-form-filler-license.lucaswxl.workers.dev/privacy
 ```
 
 ### 数据使用声明
@@ -159,6 +159,7 @@ https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
    - **Verify your email（验证邮箱）**：填写 `lucaswxl@outlook.com` 并完成验证，这个邮箱会显示在扩展的联系信息中。
    - **Physical address（实体地址）**：由于扩展提供 Pro 付费功能，商店要求填写实体地址；按真实地址填写即可。
 4. 保存后回到隐私权页面，把隐私政策 URL 填为：
-   `https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy`
+   `https://ai-form-filler-license.lucaswxl.workers.dev/privacy`
 
-> 注意：隐私政策地址已统一为 CloudBase 默认域名，提交前建议在本机和海外网络各访问一次确认可打开。
+> 注意：Chrome Web Store 的隐私政策 URL 使用 Workers 静态页面，业务后端仍使用 CloudBase。
+
