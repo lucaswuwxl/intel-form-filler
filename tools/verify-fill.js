@@ -93,6 +93,13 @@ const PAGE5_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><
 </div>
 </body></html>`;
 
+const PAGE_ASK_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Ask Anywhere</title></head>
+<body>
+<article>
+  <p id="askText">Explain why input validation matters for user registration forms.</p>
+</article>
+</body></html>`;
+
 const PAGE6_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>满意度问卷</title></head>
 <body>
 <form id="surveyForm" class="survey-form">
@@ -343,6 +350,11 @@ function parseSurveyQuestions(userMessage) {
       res.end(PAGE5_HTML);
       return;
     }
+    if (u.pathname === '/ask') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE_ASK_HTML);
+      return;
+    }
     if (u.pathname === '/survey') {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(PAGE6_HTML);
@@ -426,6 +438,25 @@ function parseSurveyQuestions(userMessage) {
             throw new Error('admin token leaked to AI prompt');
           }
           console.log('MOCK PROMPT KEYS:', /Field \d+:/.test(userMsg) ? 'has fields' : 'NO FIELDS');
+          if (userMsg.includes('Selected text:')) {
+            const askAnswer = [
+              'Input validation prevents bad data, improves security, and gives users clear feedback before registration is submitted.',
+              '',
+              '| Area | Benefit |',
+              '| --- | --- |',
+              '| Security | Blocks malformed input |',
+              '| UX | Shows clear errors |',
+              '',
+              '```js',
+              'function validateEmail(value) {',
+              '  return /@/.test(value);',
+              '}',
+              '```',
+            ].join('\n');
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ choices: [{ message: { content: askAnswer } }] }));
+            return;
+          }
           // Deliberately return a NAMED key for the single-field page (the previous failure mode).
           let result;
           if (userMsg.includes('Survey/Exam Questions')) {
@@ -707,6 +738,68 @@ function parseSurveyQuestions(userMessage) {
       });
     }, { mockEndpoint });
 
+    await page.goto('http://127.0.0.1:' + port + '/ask');
+    await page.waitForSelector('#askText', { timeout: 5000 });
+    const selectedAskText = await page.evaluate(() => {
+      const el = document.querySelector('#askText');
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return sel.toString();
+    });
+    ok('ask anywhere text selected', selectedAskText.indexOf('input validation') >= 0, selectedAskText);
+    await serviceWorker.evaluate(() => new Promise((resolve) => {
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        chrome.tabs.sendMessage(tabs[0].id, { type: 'triggerAskSelection', source: 'test' }, (resp) => resolve(resp || null));
+      });
+    }));
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-ask-answer', { timeout: 8000 });
+    const askPreview = await page.evaluate(() => ({
+      title: document.querySelector('.aff-preview h3') ? document.querySelector('.aff-preview h3').textContent : '',
+      source: document.querySelector('.aff-ask-source') ? document.querySelector('.aff-ask-source').textContent : '',
+      answer: document.querySelector('.aff-ask-answer') ? document.querySelector('.aff-ask-answer').textContent : '',
+      hasTable: !!document.querySelector('.aff-ask-answer table'),
+      hasCodeBlock: !!document.querySelector('.aff-ask-answer pre code'),
+      codeText: document.querySelector('.aff-ask-answer pre code') ? document.querySelector('.aff-ask-answer pre code').textContent : '',
+    }));
+    ok('ask anywhere preview shows selected text', askPreview.source.indexOf('input validation') >= 0, JSON.stringify(askPreview));
+    ok('ask anywhere preview shows AI answer', askPreview.answer.indexOf('prevents bad data') >= 0, JSON.stringify(askPreview));
+    ok('ask anywhere renders markdown table', askPreview.hasTable && askPreview.answer.indexOf('Security') >= 0, JSON.stringify(askPreview));
+    ok('ask anywhere renders markdown code block', askPreview.hasCodeBlock && askPreview.codeText.indexOf('validateEmail') >= 0, JSON.stringify(askPreview));
+    await page.click('.aff-ask-answer');
+    await page.waitForSelector('.aff-text-popup-markdown', { timeout: 5000 });
+    const askDetail = await page.evaluate(() => ({
+      title: document.querySelector('.aff-text-popup-header') ? document.querySelector('.aff-text-popup-header').textContent : '',
+      hasTable: !!document.querySelector('.aff-text-popup-markdown table'),
+      hasCodeBlock: !!document.querySelector('.aff-text-popup-markdown pre code'),
+      codeText: document.querySelector('.aff-text-popup-markdown pre code') ? document.querySelector('.aff-text-popup-markdown pre code').textContent : '',
+    }));
+    ok('ask anywhere detail renders markdown table', askDetail.hasTable, JSON.stringify(askDetail));
+    ok('ask anywhere detail renders markdown code block', askDetail.hasCodeBlock && askDetail.codeText.indexOf('validateEmail') >= 0, JSON.stringify(askDetail));
+    await page.click('.aff-text-popup-close');
+    await wait(100);
+    await page.click('.aff-preview-minimize');
+    await wait(100);
+    const askMinimized = await page.evaluate(() => {
+      const overlay = document.querySelector('.aff-preview-overlay');
+      const text = document.querySelector('#askText');
+      const r = text.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + 8, r.top + 8);
+      return {
+        minimized: overlay && overlay.classList.contains('aff-preview-minimized'),
+        hasMinibar: !!document.querySelector('.aff-preview-minibar:not([hidden])'),
+        pageReceivesPointer: !!(hit && !hit.closest('.aff-preview-overlay')),
+      };
+    });
+    ok('ask anywhere minimized preview does not block page', askMinimized.minimized && askMinimized.hasMinibar && askMinimized.pageReceivesPointer, JSON.stringify(askMinimized));
+    await page.click('.aff-preview-restore');
+    await wait(100);
+    await page.click('#aff-cancel');
+    await wait(200);
+
     await page.goto('http://127.0.0.1:' + port + '/');
     await page.waitForSelector('input.t-input__inner', { timeout: 5000 });
     // Focus the input so the extension shows its AI button on a form-less page.
@@ -741,6 +834,17 @@ function parseSurveyQuestions(userMessage) {
       return { count: items.length, label, value };
     });
     ok('preview has 1 item', item.count === 1, JSON.stringify(item));
+    await page.click('.aff-preview-minimize');
+    await wait(100);
+    await page.locator('input.t-input__inner').focus();
+    const fillMinimized = await page.evaluate(() => ({
+      minimized: !!document.querySelector('.aff-preview-overlay.aff-preview-minimized'),
+      hasMinibar: !!document.querySelector('.aff-preview-minibar:not([hidden])'),
+      inputFocused: document.activeElement === document.querySelector('input.t-input__inner'),
+    }));
+    ok('fill preview minimized allows page interaction', fillMinimized.minimized && fillMinimized.hasMinibar && fillMinimized.inputFocused, JSON.stringify(fillMinimized));
+    await page.click('.aff-preview-restore');
+    await wait(100);
     // Preview panel can be dragged by its title bar.
     const dragBefore = await page.evaluate(() => {
       const p = document.querySelector(".aff-preview");

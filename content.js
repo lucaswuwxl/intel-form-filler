@@ -13,6 +13,7 @@
   let aiTotalUsage = 0;
   let lastRightClickedField = null;
   let fillLoadingOverlay = null;
+  let activePreviewCleanup = null;
   const FREE_AI_TOTAL_LIMIT = 10;
   const FIELD_SELECTOR = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]';
   // Generic DOM hints for survey/quiz engines. These are semantic markers
@@ -855,6 +856,260 @@ function triggerGlow(form) {
     });
   }
 
+  function getSelectedText(fallback) {
+    var text = String(fallback || '').trim();
+    if (text) return text;
+    try {
+      var sel = window.getSelection ? window.getSelection() : null;
+      text = sel ? String(sel.toString() || '').trim() : '';
+    } catch (e) {
+      text = '';
+    }
+    return text;
+  }
+
+  function collapsePreviewText(text, maxLen) {
+    var s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (s.length <= maxLen) return s;
+    return s.slice(0, maxLen - 1) + '\u2026';
+  }
+
+  async function callAskSelectionAI(storage, selectionText) {
+    return new Promise(function(resolve, reject) {
+      chrome.runtime.sendMessage({
+        type: 'askSelectionAI',
+        apiEndpoint: storage.apiEndpoint,
+        apiProvider: storage.apiProvider,
+        apiKey: storage.apiKey,
+        apiModel: storage.apiModel,
+        selectionText: selectionText,
+      }, function(response) {
+        var err = chrome.runtime.lastError;
+        if (err) {
+          if (err.message && err.message.indexOf('context invalidated') !== -1) {
+            showToast('\u63d2\u4ef6\u5df2\u66f4\u65b0\uff0c\u8bf7\u5237\u65b0\u9875\u9762\u540e\u91cd\u8bd5 (F5)', true);
+            reject(new Error('Extension reloaded. Please refresh the page.'));
+          } else {
+            reject(new Error(err.message));
+          }
+        } else if (response && response.error) {
+          reject(new Error(response.error));
+        } else if (response && response.result) {
+          resolve(response.result);
+        } else {
+          reject(new Error('AI returned an invalid answer.'));
+        }
+      });
+    });
+  }
+
+  function renderInlineMarkdown(text) {
+    var s = String(text || '');
+    var out = '';
+    var last = 0;
+    s.replace(/`([^`\n]+)`/g, function(match, code, offset) {
+      out += escapeHtml(s.slice(last, offset));
+      out += '<code class="aff-md-inline-code">' + escapeHtml(code) + '</code>';
+      last = offset + match.length;
+      return match;
+    });
+    out += escapeHtml(s.slice(last));
+    return out;
+  }
+
+  function isMarkdownTableSeparator(line) {
+    var cells = String(line || '').trim().replace(/^\|/, '').replace(/\|$/, '').split('|');
+    if (cells.length < 2) return false;
+    return cells.every(function(cell) {
+      return /^:?-{3,}:?$/.test(cell.trim());
+    });
+  }
+
+  function splitMarkdownTableRow(line) {
+    return String(line || '').trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function(cell) {
+      return cell.trim();
+    });
+  }
+
+  function renderMarkdownTable(lines) {
+    var header = splitMarkdownTableRow(lines[0]);
+    var bodyRows = lines.slice(2).map(splitMarkdownTableRow);
+    var html = '<div class="aff-md-table-wrap"><table class="aff-md-table"><thead><tr>';
+    header.forEach(function(cell) {
+      html += '<th>' + renderInlineMarkdown(cell) + '</th>';
+    });
+    html += '</tr></thead><tbody>';
+    bodyRows.forEach(function(row) {
+      html += '<tr>';
+      for (var i = 0; i < header.length; i++) {
+        html += '<td>' + renderInlineMarkdown(row[i] || '') + '</td>';
+      }
+      html += '</tr>';
+    });
+    html += '</tbody></table></div>';
+    return html;
+  }
+
+  function renderMarkdownTextBlock(text) {
+    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    var html = '';
+    var i = 0;
+    function isListLine(line) {
+      return /^\s*(?:[-*]|\d+\.)\s+/.test(line || '');
+    }
+    while (i < lines.length) {
+      if (!String(lines[i] || '').trim()) {
+        i++;
+        continue;
+      }
+      if (i + 1 < lines.length && lines[i].indexOf('|') !== -1 && isMarkdownTableSeparator(lines[i + 1])) {
+        var tableLines = [lines[i], lines[i + 1]];
+        i += 2;
+        while (i < lines.length && lines[i].indexOf('|') !== -1 && String(lines[i]).trim()) {
+          tableLines.push(lines[i]);
+          i++;
+        }
+        html += renderMarkdownTable(tableLines);
+        continue;
+      }
+      if (isListLine(lines[i])) {
+        html += '<ul class="aff-md-list">';
+        while (i < lines.length && isListLine(lines[i])) {
+          html += '<li>' + renderInlineMarkdown(lines[i].replace(/^\s*(?:[-*]|\d+\.)\s+/, '')) + '</li>';
+          i++;
+        }
+        html += '</ul>';
+        continue;
+      }
+      var paragraph = [];
+      while (i < lines.length && String(lines[i] || '').trim() && !isListLine(lines[i]) && !(i + 1 < lines.length && lines[i].indexOf('|') !== -1 && isMarkdownTableSeparator(lines[i + 1]))) {
+        paragraph.push(lines[i]);
+        i++;
+      }
+      html += '<p class="aff-md-p">' + renderInlineMarkdown(paragraph.join('\n')).replace(/\n/g, '<br>') + '</p>';
+    }
+    return html;
+  }
+
+  function renderAskMarkdown(text) {
+    var raw = String(text || '').replace(/\r\n?/g, '\n');
+    var html = '';
+    var last = 0;
+    raw.replace(/```([^\n`]*)\n?([\s\S]*?)```/g, function(match, lang, code, offset) {
+      html += renderMarkdownTextBlock(raw.slice(last, offset));
+      var label = String(lang || '').trim().split(/\s+/)[0];
+      html += '<pre class="aff-md-codeblock">';
+      if (label) html += '<div class="aff-md-code-lang">' + escapeHtml(label) + '</div>';
+      html += '<code>' + escapeHtml(code.replace(/\n$/, '')) + '</code></pre>';
+      last = offset + match.length;
+      return match;
+    });
+    html += renderMarkdownTextBlock(raw.slice(last));
+    return html || '<p class="aff-md-p"></p>';
+  }
+
+  function showAskPreview(selectionText, answer) {
+    return new Promise(function(resolve) {
+      var overlay = document.createElement('div');
+      overlay.className = 'aff-preview-overlay aff-ask-overlay';
+      var selectedPreview = collapsePreviewText(selectionText, 260);
+      var renderedAnswer = renderAskMarkdown(answer);
+      overlay.innerHTML = '<div class="aff-preview aff-ask-preview">' +
+        '<h3><span class="aff-drag-grip">\u283f</span>\u968f\u5904\u95ee</h3>' +
+        '<div class="aff-preview-item aff-ask-item">' +
+          '<span class="aff-preview-label">\u9009\u4e2d\u5185\u5bb9</span>' +
+          '<span class="aff-preview-value aff-ask-source">' + escapeHtml(selectedPreview) + '</span>' +
+          '<button class="aff-copy-btn" data-copy="source" title="\u590d\u5236\u9009\u4e2d\u5185\u5bb9">&#9112;</button>' +
+        '</div>' +
+        '<div class="aff-preview-item aff-ask-item aff-ask-answer-item">' +
+          '<span class="aff-preview-label">AI \u56de\u7b54</span>' +
+          '<div class="aff-preview-value aff-ask-answer aff-markdown">' + renderedAnswer + '</div>' +
+          '<button class="aff-copy-btn" data-copy="answer" title="\u590d\u5236\u56de\u7b54">&#9112;</button>' +
+        '</div>' +
+        '<div class="aff-preview-actions">' +
+          '<button id="aff-cancel">\u5173\u95ed</button>' +
+          '<button id="aff-confirm" class="aff-primary">\u590d\u5236\u56de\u7b54</button>' +
+        '</div>' +
+      '</div>';
+      document.body.appendChild(overlay);
+      var closed = false;
+      function cleanupActiveAskPreview() { close(false); }
+      function close(value) {
+        if (closed) return;
+        closed = true;
+        overlay.remove();
+        clearActivePreviewCleanup(cleanupActiveAskPreview);
+        resolve(value);
+      }
+      setActivePreviewCleanup(cleanupActiveAskPreview);
+      enablePreviewMinimize(overlay, '\u968f\u5904\u95ee', function() { close(false); });
+      makeDraggablePreview(overlay.querySelector('.aff-preview'));
+      overlay.querySelector('#aff-cancel').onclick = function() { close(false); };
+      overlay.querySelector('#aff-confirm').onclick = function() {
+        navigator.clipboard.writeText(answer).catch(function() {});
+        showToast('\u5df2\u590d\u5236 AI \u56de\u7b54');
+        close(true);
+      };
+      overlay.querySelectorAll('.aff-copy-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+          e.stopPropagation();
+          e.preventDefault();
+          var value = btn.getAttribute('data-copy') === 'source' ? selectionText : answer;
+          navigator.clipboard.writeText(value).catch(function() {});
+          showToast('\u5df2\u590d\u5236');
+        });
+      });
+      overlay.querySelectorAll('.aff-preview-value').forEach(function(v) {
+        v.addEventListener('click', function(e) {
+          e.stopPropagation();
+          e.preventDefault();
+          if (v.classList.contains('aff-ask-answer')) {
+            showFullTextPopup(answer, { title: 'AI \u56de\u7b54', markdown: true });
+          } else {
+            showFullTextPopup(selectionText, { title: '\u9009\u4e2d\u5185\u5bb9' });
+          }
+        });
+      });
+    });
+  }
+
+  async function handleAskSelection(selectionTextFromMenu) {
+    var selectionText = getSelectedText(selectionTextFromMenu);
+    if (!selectionText) {
+      showToast('\u8bf7\u5148\u9009\u4e2d\u8981\u8be2\u95ee\u7684\u6587\u5b57', true);
+      return;
+    }
+    var askLoading = showFillLoading(false, 1);
+    setFillLoadingText(
+      askLoading,
+      'AI \u6b63\u5728\u5206\u6790\u9009\u4e2d\u5185\u5bb9...',
+      '\u8bf7\u7a0d\u5019\uff0c\u56de\u7b54\u4f1a\u663e\u793a\u5728\u9884\u89c8\u754c\u9762'
+    );
+    try {
+      const storage = await chrome.storage.sync.get(['apiEndpoint','apiModel','apiProvider']);
+      const localData = await new Promise(function(resolve) {
+        chrome.storage.local.get(['apiKey'], function(d) { resolve(d || {}); });
+      });
+      storage.apiKey = localData.apiKey || '';
+      if (!storage.apiKey || !storage.apiEndpoint) {
+        showToast('\u8bf7\u5148\u5728\u6269\u5c55\u8bbe\u7f6e\u4e2d\u914d\u7f6e API Key', true);
+        return;
+      }
+      const data = await callAskSelectionAI(storage, selectionText);
+      hideFillLoading(askLoading);
+      askLoading = null;
+      await showAskPreview(data.question || selectionText, data.answer || '');
+    } catch (err) {
+      console.error('AI Form Filler ask error:', err);
+      var msg = err && err.message === 'no_selection'
+        ? '\u8bf7\u5148\u9009\u4e2d\u8981\u8be2\u95ee\u7684\u6587\u5b57'
+        : '\u968f\u5904\u95ee\u5931\u8d25: ' + ((err && err.message) || '\u672a\u77e5\u9519\u8bef');
+      showToast(msg, true);
+    } finally {
+      hideFillLoading(askLoading);
+    }
+  }
+
 
   function normalizeFieldKey(s) {
     return String(s || '').toLowerCase().replace(/[\s:：*（）()\-_/\\]+/g, '');
@@ -1037,6 +1292,76 @@ function triggerGlow(form) {
       document.addEventListener("mouseup", onUp);
     });
   }
+
+  function setActivePreviewCleanup(cleanup) {
+    if (activePreviewCleanup && activePreviewCleanup !== cleanup) {
+      try { activePreviewCleanup(); } catch (e) {}
+    }
+    activePreviewCleanup = cleanup;
+  }
+
+  function clearActivePreviewCleanup(cleanup) {
+    if (activePreviewCleanup === cleanup) activePreviewCleanup = null;
+  }
+
+  function enablePreviewMinimize(overlay, title, onClose) {
+    var panel = overlay ? overlay.querySelector('.aff-preview') : null;
+    var header = panel ? panel.querySelector('h3') : null;
+    if (!overlay || !panel || !header) return;
+
+    var actions = document.createElement('span');
+    actions.className = 'aff-preview-window-actions';
+    var minimizeBtn = document.createElement('button');
+    minimizeBtn.type = 'button';
+    minimizeBtn.className = 'aff-preview-minimize';
+    minimizeBtn.title = '\u6700\u5c0f\u5316';
+    minimizeBtn.setAttribute('aria-label', '\u6700\u5c0f\u5316\u9884\u89c8');
+    minimizeBtn.textContent = '\u2212';
+    actions.appendChild(minimizeBtn);
+    header.appendChild(actions);
+
+    var minibar = document.createElement('div');
+    minibar.className = 'aff-preview-minibar';
+    minibar.hidden = true;
+    var label = document.createElement('button');
+    label.type = 'button';
+    label.className = 'aff-preview-restore';
+    label.title = '\u6062\u590d\u9884\u89c8';
+    label.textContent = title || '\u9884\u89c8';
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'aff-preview-minibar-close';
+    closeBtn.title = '\u5173\u95ed\u9884\u89c8';
+    closeBtn.setAttribute('aria-label', '\u5173\u95ed\u9884\u89c8');
+    closeBtn.textContent = '\u00d7';
+    minibar.appendChild(label);
+    minibar.appendChild(closeBtn);
+    overlay.appendChild(minibar);
+
+    function minimize() {
+      overlay.classList.add('aff-preview-minimized');
+      minibar.hidden = false;
+    }
+    function restore() {
+      overlay.classList.remove('aff-preview-minimized');
+      minibar.hidden = true;
+    }
+    minimizeBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      minimize();
+    });
+    label.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      restore();
+    });
+    closeBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof onClose === 'function') onClose();
+    });
+  }
   function showPreview(fields, result, form, btn, profile, surveyMode) {
     return new Promise(function(resolve) {
       const overlay = document.createElement('div');
@@ -1078,11 +1403,21 @@ function triggerGlow(form) {
         '<button id="aff-confirm" class="aff-primary">确认填充</button>' +
         '</div></div>';
       document.body.appendChild(overlay);
-      makeDraggablePreview(overlay.querySelector('.aff-preview'));
-      overlay.querySelector('#aff-cancel').onclick = function() {
+      var closed = false;
+      function cleanupActiveFillPreview() { cancelPreview(); }
+      function cancelPreview() {
+        if (closed) return;
+        closed = true;
         overlay.remove();
+        clearActivePreviewCleanup(cleanupActiveFillPreview);
         resetButton(btn, surveyMode);
         resolve(false);
+      }
+      setActivePreviewCleanup(cleanupActiveFillPreview);
+      enablePreviewMinimize(overlay, surveyMode ? '\u95ee\u5377/\u8bd5\u5377\u9884\u89c8' : '\u9884\u89c8\u586b\u5145', cancelPreview);
+      makeDraggablePreview(overlay.querySelector('.aff-preview'));
+      overlay.querySelector('#aff-cancel').onclick = function() {
+        cancelPreview();
       };
       overlay.querySelectorAll('.aff-copy-btn').forEach(function(btn) {
         btn.addEventListener('click', function(e) {
@@ -1121,6 +1456,9 @@ function triggerGlow(form) {
         });
       });
       overlay.querySelector('#aff-confirm').onclick = function() {
+        if (closed) return;
+        closed = true;
+        clearActivePreviewCleanup(cleanupActiveFillPreview);
         overlay.remove();
         var filtered = {};
         var checks = overlay.querySelectorAll('.aff-preview-check');
@@ -1240,10 +1578,15 @@ function triggerGlow(form) {
     chrome.storage.sync.set({ totalCount: dailyCount });
   }
 
-  function showFullTextPopup(text) {
+  function showFullTextPopup(text, options) {
+    var opts = options || {};
+    var title = opts.title || '\u5b8c\u6574\u5185\u5bb9';
+    var bodyClass = 'aff-text-popup-body' + (opts.markdown ? ' aff-markdown aff-text-popup-markdown' : '');
+    var bodyHtml = opts.markdown ? renderAskMarkdown(text) : escapeHtml(text);
     var popup = document.createElement('div');
     popup.className = 'aff-text-popup-overlay';
     popup.innerHTML = '<div class="aff-text-popup"><div class="aff-text-popup-header">完整内容<button class="aff-text-popup-close">&times;</button></div><div class="aff-text-popup-body">' + escapeHtml(text) + '</div></div>';
+    popup.innerHTML = '<div class="aff-text-popup"><div class="aff-text-popup-header">' + escapeHtml(title) + '<button class="aff-text-popup-close">&times;</button></div><div class="' + bodyClass + '">' + bodyHtml + '</div></div>';
     document.body.appendChild(popup);
     popup.querySelector('.aff-text-popup-close').onclick = function() { popup.remove(); };
     popup.addEventListener('click', function(e) { if (e.target === popup) popup.remove(); });
@@ -1265,6 +1608,13 @@ function showToast(msg, isError) {
   
   // Keyboard shortcut handler
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.type === 'triggerAskSelection') {
+      handleAskSelection(msg.selectionText || '').catch(function(err) {
+        showToast('\u968f\u5904\u95ee\u5931\u8d25: ' + ((err && err.message) || '\u672a\u77e5\u9519\u8bef'), true);
+      });
+      sendResponse({ ok: true });
+      return;
+    }
     if (msg.type === 'triggerFill') {
       if (msg.source === 'contextMenu') {
         var rightClicked = lastRightClickedField;

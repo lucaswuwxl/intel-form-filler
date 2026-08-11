@@ -3,8 +3,10 @@
 const LICENSE_SERVICE_URL = 'https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com';
 const DIRECT_AI_ENTITLEMENT_CACHE_STORAGE_KEY = 'directAiEntitlementCache';
 let directAiEntitlementMemoryCache = null;
+const ASK_SELECTION_CONTEXT_MENU_ID = 'aiAskSelection';
 // Context menu
 chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['all'] }, function() { if (chrome.runtime.lastError) {} });
+chrome.contextMenus.create({ id: ASK_SELECTION_CONTEXT_MENU_ID, title: '\uD83D\uDCAC \u968F\u5904\u95EE\uFF1AAI \u5206\u6790\u9009\u4E2D\u6587\u5B57', contexts: ['selection'] }, function() { if (chrome.runtime.lastError) {} });
 function migrateProfileToLocal() {
   chrome.storage.sync.get(['profile'], (d) => {
     const syncProfile = d.profile;
@@ -86,6 +88,13 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === 'aiFill' && tab && tab.id != null) {
     chrome.tabs.sendMessage(tab.id, { type: 'triggerFill', source: 'contextMenu' }, function() { if (chrome.runtime.lastError) {} });
   }
+  if (info.menuItemId === ASK_SELECTION_CONTEXT_MENU_ID && tab && tab.id != null) {
+    chrome.tabs.sendMessage(tab.id, {
+      type: 'triggerAskSelection',
+      source: 'contextMenu',
+      selectionText: info.selectionText || '',
+    }, function() { if (chrome.runtime.lastError) {} });
+  }
 });
 
 // Keyboard shortcut: Ctrl+Shift+X triggers fill on active tab
@@ -102,6 +111,10 @@ chrome.commands.onCommand.addListener((command) => {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'callAI') {
     handleCallAI(message).then(result => sendResponse({ result })).catch(err => sendResponse({ error: err.message }));
+    return true;
+  }
+  if (message.type === 'askSelectionAI') {
+    handleAskSelectionAI(message).then(result => sendResponse({ result })).catch(err => sendResponse({ error: err.message }));
     return true;
   }
   if (message.type === 'getStatus') {
@@ -456,6 +469,34 @@ function shouldCountDirectAiUsage(msg, result) {
   return Object.values(result || {}).some(function(v) {
     return v && profileVals.indexOf(v) === -1;
   });
+}
+
+async function handleAskSelectionAI(msg) {
+  const text = String(msg.selectionText || '').replace(/\s+/g, ' ').trim();
+  if (!text) throw new Error('no_selection');
+  const normalizedEndpoint = normalizeChatCompletionsEndpoint(msg.apiEndpoint);
+  const directEndpoint = assertClientAiEndpointAllowed(normalizedEndpoint);
+  const clippedText = text.length > 6000 ? text.slice(0, 6000) + '\n\n[Text truncated]' : text;
+  const systemPrompt = [
+    'You are a concise reading and writing assistant.',
+    'The user selected text on a web page and asked for help.',
+    'Answer in the same language as the selected text when possible.',
+    'If the text is a question, answer it directly.',
+    'If the text is a passage, summarize key points and provide useful analysis.',
+    'Do not mention browser internals or extension implementation details.',
+  ].join(' ');
+  const userMessage = 'Selected text:\n' + clippedText + '\n\nProvide a helpful answer or analysis:';
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userMessage },
+  ];
+  const data = await fetchCompatibleChatCompletion(directEndpoint, msg.apiKey, msg.apiModel, messages, systemPrompt, userMessage);
+  const answer = getChatResponseText(data).trim();
+  if (!answer) throw new Error('AI returned an empty answer. Please try again.');
+  return {
+    question: text,
+    answer: answer,
+  };
 }
 
 async function handleCallAI(msg) {
