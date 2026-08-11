@@ -19,13 +19,13 @@ AI Form Filler - 智能填表助手
 ### 简短描述 Summary（132 字符内）
 
 ```
-一键识别网页表单，AI 智能填充。支持自定义个人信息档案，兼容 DeepSeek、通义千问、OpenAI 等主流大模型，隐私优先，数据直连你配置的 API。
+一键识别网页表单，AI 智能填充。支持自定义个人信息档案，兼容常见 OpenAI-compatible API，隐私优先，数据直连你配置的 API。
 ```
 
 ### 详细描述 Detailed description
 
 ```
-一键识别网页表单，AI 自动填写。支持自定义个人信息档案，兼容 DeepSeek、阿里百炼、通义千问、OpenAI、智谱、Moonshot 等 OpenAI 兼容 API。
+一键识别网页表单，AI 自动填写。支持自定义个人信息档案，兼容常见 OpenAI-compatible API，并支持自定义模型服务地址。
 
 你的数据你做主
 - 基础填充直接发送到你配置的 AI 服务商，不经过我们的服务器。
@@ -37,7 +37,7 @@ AI Form Filler - 智能填表助手
 - 自定义档案：8 个常用字段 + 自定义字段；免费版 5 个，Pro 无限
 - 预览模式：填充前预览并逐条勾选
 - 快捷键：Ctrl+Shift+X 一键填充
-- 多模型兼容：服务商下拉选择 DeepSeek / 通义千问 / OpenAI / 智谱 / Moonshot，也可自定义
+- 多模型兼容：可选择内置服务商，也可填写自定义 OpenAI-compatible API
 - 学习模式（Pro）：AI 生成的字段内容可自动保存到档案
 - 免费额度：AI 推荐共 10 次（终身）；基础档案匹配填充不限次数；Pro 解锁无限 AI 推荐与无限自定义字段
 
