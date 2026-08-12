@@ -33,6 +33,7 @@ cd C:\Users\lucas\Documents\创业idea\ai-form-filler
 - 内置 provider 的 AI 推荐和问卷/试卷作答走 CloudBase `/api/ai/recommend`，由后端负责免费额度、Pro 校验、公共 endpoint 策略和兼容代理。
 - 自定义 provider 的模型请求走浏览器扩展后台直连用户配置的 OpenAI-compatible endpoint，不经过 CloudBase 推荐代理，不消耗 CloudBase LLM 代理能力。
 - 自定义 provider 的 AI 推荐和问卷/试卷作答必须使用服务端确认过的 Pro 权益；浏览器会话内同一设备和 license 会缓存确认结果，未缓存时通过 CloudBase `/api/ai/direct-usage` 校验。该接口不接收 API Key、表单字段、个人档案或模型返回内容。
+- Pro 激活码状态必须由 CloudBase 最终裁决；客户端在浏览器启动和约每 30 分钟调用 `/api/ai/status` 静默校验，服务器明确返回 `revoked` / `expired` / `device_mismatch` 时要立即撤销本地 Pro 权益。网络失败只允许使用最近一次成功校验后的短期宽限缓存。
 - 自定义直连默认要求 `https://`；本地模型允许 `http://localhost`、`http://127.0.0.1`、`http://[::1]`。
 - 用户 API Key 只存 `chrome.storage.local`，不能同步到 `chrome.storage.sync`，也不能写入文档、日志或提交记录。
 - 密码、token、admin token、license key 等敏感档案字段不能进入 AI prompt；密码只能从本地档案合并到填充结果。
@@ -93,6 +94,8 @@ npm run release:check
 - 服务商下拉配置隔离与纠偏：DeepSeek 默认模型保持 `deepseek-v4-flash`，不能串用 OpenAI 的 `gpt-4o-mini`。
 - Pro 许可状态和免费额度逻辑。
 - 自定义 API 的 Pro 权益会话缓存：同一浏览器会话内重复推荐不能重复调用 `/api/ai/direct-usage`。
+- 激活码失效降级：模拟 `/api/ai/status` 返回 `revoked` 后，客户端 `licenseActive` 必须变为 `false`。
+- 失效码免费额度：失效/过期/设备不匹配的激活码只撤销 Pro，内置 provider 的 AI 推荐仍按免费 10 次额度可用；成功消耗后 popup 必须显示最新用量。
 - 密码字段：密码不泄露给 AI、预览默认遮罩、可显示/隐藏本地明文、确认后正确填充。
 - AI 生成等待态：点击后等待层出现，预览打开后自动消失。
 - 随处问：选中文字后通过统一智能入口（右键 AI 填充或快捷键）触发 AI 回答/分析；预览问题可编辑并重答，预览与详情均能渲染 Markdown 表格、代码块和行内代码。

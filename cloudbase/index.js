@@ -170,6 +170,57 @@ function clientMeta(event, headers, payload) {
   };
 }
 
+function isLicenseRevoked(doc) {
+  const status = String((doc && doc.status) || '').toLowerCase();
+  return doc && (doc.revoked === true || status === 'revoked' || status === 'disabled');
+}
+
+function isLicenseExpired(doc) {
+  const expiresAt = Number(doc && doc.expires_at) || 0;
+  return expiresAt > 0 && expiresAt <= Date.now();
+}
+
+function licenseStatus(doc, deviceId) {
+  if (!doc) return { pro: false, status: 'not_found', error: 'license_not_activated' };
+  if (isLicenseRevoked(doc)) return { pro: false, status: 'revoked', error: 'license_revoked' };
+  if (isLicenseExpired(doc)) return { pro: false, status: 'expired', error: 'license_expired' };
+  const activated = doc.activated === true || Number(doc.activated_at) > 0;
+  if (!activated) return { pro: false, status: 'inactive', error: 'license_not_activated' };
+  if (doc.device_id && deviceId && doc.device_id !== deviceId) {
+    return { pro: false, status: 'device_mismatch', error: 'device_not_bound' };
+  }
+  return { pro: true, status: 'active' };
+}
+
+function licenseSearchText(item) {
+  return [
+    item.key,
+    item.email,
+    item.status,
+    item.source,
+    item.device_id,
+    item.profile_email,
+    item.profile_id,
+    item.ip,
+    item.country,
+    item.platform,
+    item.language,
+    item.timezone,
+    item.ua,
+    item.revoked_reason,
+  ].map(function (v) { return String(v || '').toLowerCase(); }).join('\n');
+}
+
+async function getLicenseEntitlement(key, deviceId) {
+  const normalizedKey = normalizeLicenseKey(key);
+  if (!normalizedKey) return { pro: false, status: 'missing_license', error: 'missing_license', doc: null };
+  const doc = await dbGet('licenses', normalizedKey);
+  const result = licenseStatus(doc, deviceId);
+  result.doc = doc;
+  result.key = normalizedKey;
+  return result;
+}
+
 function requestOrigin(headers) {
   const host = getHeader(headers, 'host') || getHeader(headers, 'x-forwarded-host') || '';
   if (!host) return '';
@@ -967,7 +1018,9 @@ const ADMIN_HTML = [
   '<label>管理 Token</label>',
   '<input type="password" id="token" placeholder="输入 ADMIN_TOKEN" style="width:100%">',
   '<div class="row" style="margin-top:10px">',
+  '<input id="searchKey" placeholder="查询激活码 / 邮箱 / 设备 / IP / 状态" style="min-width:260px">',
   '<button class="primary" id="loadBtn">加载激活码</button>',
+  '<button id="clearSearchBtn">清空查询</button>',
   '</div>',
   '<div class="msg" id="msg"></div>',
   '</div>',
@@ -1003,22 +1056,26 @@ const ADMIN_HTML = [
   '  msg.textContent = "加载中...";',
   '  msg.className = "msg";',
   '  try {',
-  '    var data = await adminFetch("/api/admin/keys");',
+  '    var keyword = document.getElementById("searchKey").value.trim();',
+  '    var data = await adminFetch("/api/admin/keys" + (keyword ? "?q=" + encodeURIComponent(keyword) : ""));',
   '    var rows = document.getElementById("rows");',
   '    rows.innerHTML = "";',
   '    if (!data.keys.length) { rows.innerHTML = \'<tr><td colspan="8" class="empty">暂无激活码</td></tr>\'; }',
   '    data.keys.forEach(function (item) {',
-  '      var badge = item.activated ? \'<span class="badge used">已使用</span>\' : \'<span class="badge unused">未使用</span>\';',
+  '      var badge = item.revoked ? \'<span class="badge used">已失效</span>\' : (item.status === "expired" ? \'<span class="badge used">已过期</span>\' : (item.activated ? \'<span class="badge used">已使用</span>\' : \'<span class="badge unused">未使用</span>\'));',
   '      var tr = document.createElement("tr");',
-  '      tr.innerHTML = \'<td class="mono">\' + esc(item.key) + \'</td><td>\' + esc(item.email || "-") + \'</td><td>\' + badge + \'</td><td>\' + esc(item.source || "-") + \'</td><td>\' + esc(item.device_id || "-") + \'</td><td>\' + esc(item.ip || "-") + \'</td><td>\' + fmt(item.activated_at) + \'</td>\' + \'<td><button class="danger" data-key="\' + esc(item.key) + \'" data-act="reset">重置</button> <button class="danger" data-key="\' + esc(item.key) + \'" data-act="delete">删除</button></td>\';',
+  '      var revokeBtn = item.revoked ? \'<button data-key="\' + esc(item.key) + \'" data-act="restore">恢复</button>\' : \'<button class="danger" data-key="\' + esc(item.key) + \'" data-act="revoke">失效</button>\';',
+  '      tr.innerHTML = \'<td class="mono">\' + esc(item.key) + \'</td><td>\' + esc(item.email || "-") + \'</td><td>\' + badge + \'</td><td>\' + esc(item.source || "-") + \'</td><td>\' + esc(item.device_id || "-") + \'</td><td>\' + esc(item.ip || "-") + \'</td><td>\' + fmt(item.activated_at) + \'</td>\' + \'<td>\' + revokeBtn + \' <button class="danger" data-key="\' + esc(item.key) + \'" data-act="reset">重置</button> <button class="danger" data-key="\' + esc(item.key) + \'" data-act="delete">删除</button></td>\';',
   '      rows.appendChild(tr);',
   '    });',
-  '    msg.textContent = "共 " + data.count + " 个激活码";',
+  '    msg.textContent = keyword ? ("匹配 " + data.count + " 个激活码") : ("共 " + data.count + " 个激活码");',
   '    msg.className = "msg ok";',
   '  } catch (e) { msg.textContent = e.message; msg.className = "msg err"; }',
   '}',
   'document.getElementById("loadBtn").addEventListener("click", loadKeys);',
   'document.getElementById("token").addEventListener("keydown", function (e) { if (e.key === "Enter") loadKeys(); });',
+  'document.getElementById("searchKey").addEventListener("keydown", function (e) { if (e.key === "Enter") loadKeys(); });',
+  'document.getElementById("clearSearchBtn").addEventListener("click", function () { document.getElementById("searchKey").value = ""; loadKeys(); });',
   'document.getElementById("genBtn").addEventListener("click", async function () {',
   '  var msg = document.getElementById("msg");',
   '  try {',
@@ -1044,7 +1101,10 @@ const ADMIN_HTML = [
   '  var key = btn.getAttribute("data-key");',
   '  var act = btn.getAttribute("data-act");',
   '  try {',
+  '    if (act === "revoke" && !confirm("确定要让该激活码失效吗？客户端下次校验后会降级为免费版。")) return;',
   '    if (act === "reset") await adminFetch("/api/admin/keys/" + encodeURIComponent(key) + "/reset", { method: "POST" });',
+  '    if (act === "revoke") await adminFetch("/api/admin/keys/" + encodeURIComponent(key) + "/revoke", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "admin" }) });',
+  '    if (act === "restore") await adminFetch("/api/admin/keys/" + encodeURIComponent(key) + "/restore", { method: "POST" });',
   '    if (act === "delete") await adminFetch("/api/admin/keys/" + encodeURIComponent(key), { method: "DELETE" });',
   '    msg.textContent = "操作成功";',
   '    msg.className = "msg ok";',
@@ -1337,15 +1397,21 @@ async function handle(event, headers, method, path, query, bodyText) {
   if (path === '/api/admin/keys' && method === 'GET') {
     const all = await dbList('licenses');
     const items = [];
+    const q = String((query && (query.q || query.query || query.keyword)) || '').trim().toLowerCase();
     for (const doc of all) {
       const key = doc._id || '';
       if (key.indexOf('order:') === 0 || key.indexOf('usage:') === 0 || key.indexOf('usage-ip:') === 0) continue;
-      items.push({
+      const item = {
         key: key,
         email: doc.email || '',
         imported_at: doc.imported_at || null,
         activated: doc.activated === true || Number(doc.activated_at) > 0,
         activated_at: doc.activated_at || null,
+        status: isLicenseRevoked(doc) ? 'revoked' : (isLicenseExpired(doc) ? 'expired' : ((doc.activated === true || Number(doc.activated_at) > 0) ? 'active' : 'inactive')),
+        revoked: isLicenseRevoked(doc),
+        revoked_at: doc.revoked_at || null,
+        revoked_reason: doc.revoked_reason || '',
+        expires_at: doc.expires_at || null,
         source: doc.source || '',
         device_id: doc.device_id || '',
         profile_email: doc.profile_email || '',
@@ -1356,9 +1422,11 @@ async function handle(event, headers, method, path, query, bodyText) {
         language: doc.language || '',
         timezone: doc.timezone || '',
         ua: doc.ua || '',
-      });
+      };
+      if (q && licenseSearchText(item).indexOf(q) === -1) continue;
+      items.push(item);
     }
-    return json({ ok: true, count: items.length, keys: items });
+    return json({ ok: true, count: items.length, total: all.length, query: q, keys: items });
   }
 
   if (path === '/api/admin/orders' && method === 'GET') {
@@ -1376,6 +1444,31 @@ async function handle(event, headers, method, path, query, bodyText) {
       if (!doc) return json({ ok: false, error: 'key_not_found' }, 404);
       doc.activated = false;
       doc.activated_at = null;
+      doc.status = 'inactive';
+      doc.revoked = false;
+      doc.revoked_at = null;
+      doc.revoked_reason = '';
+      await dbSet('licenses', key, doc);
+      return json({ ok: true });
+    }
+    if (action === 'revoke') {
+      const doc = await dbGet('licenses', key);
+      if (!doc) return json({ ok: false, error: 'key_not_found' }, 404);
+      const payload = parseBody();
+      doc.status = 'revoked';
+      doc.revoked = true;
+      doc.revoked_at = Date.now();
+      doc.revoked_reason = String((payload && payload.reason) || 'admin').slice(0, 120);
+      await dbSet('licenses', key, doc);
+      return json({ ok: true });
+    }
+    if (action === 'restore') {
+      const doc = await dbGet('licenses', key);
+      if (!doc) return json({ ok: false, error: 'key_not_found' }, 404);
+      doc.status = doc.activated || Number(doc.activated_at) > 0 ? 'active' : 'inactive';
+      doc.revoked = false;
+      doc.revoked_at = null;
+      doc.revoked_reason = '';
       await dbSet('licenses', key, doc);
       return json({ ok: true });
     }
@@ -1397,6 +1490,8 @@ async function handle(event, headers, method, path, query, bodyText) {
     const meta = clientMeta(event, headers, payload);
     const existing = await dbGet('licenses', key);
     if (existing) {
+      if (isLicenseRevoked(existing)) return json({ valid: false, error: 'license_revoked' }, 403);
+      if (isLicenseExpired(existing)) return json({ valid: false, error: 'license_expired' }, 403);
       if (existing.activated || Number(existing.activated_at) > 0) return json({ valid: false, error: 'already_activated' });
       existing.activated = true;
       existing.activated_at = Date.now();
@@ -1442,15 +1537,8 @@ async function handle(event, headers, method, path, query, bodyText) {
     const key = normalizeLicenseKey(payload.license_key);
     let isPro = false;
     if (key) {
-      const doc = await dbGet('licenses', key);
-      if (!doc) return json({ ok: false, error: 'license_not_activated' }, 403);
-      if (!(doc.activated || Number(doc.activated_at) > 0)) {
-        return json({ ok: false, error: 'license_not_activated' }, 403);
-      }
-      if (doc.device_id && doc.device_id !== deviceId) {
-        return json({ ok: false, error: 'device_not_bound' }, 403);
-      }
-      isPro = true;
+      const entitlement = await getLicenseEntitlement(key, deviceId);
+      isPro = entitlement.pro === true;
     }
     if (!isEndpointAllowedForPlan(apiEndpoint, isPro)) {
       return json({
@@ -1507,14 +1595,18 @@ async function handle(event, headers, method, path, query, bodyText) {
     const deviceId = String((payload && payload.device_id) || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
     const key = normalizeLicenseKey(payload && payload.license_key);
     let pro = false;
+    let status = key ? 'not_found' : 'missing_license';
+    let error = key ? 'license_not_activated' : '';
     if (key) {
-      const doc = await dbGet('licenses', key);
-      if (doc) pro = !!(doc.activated || Number(doc.activated_at) > 0) && (!doc.device_id || doc.device_id === deviceId);
+      const entitlement = await getLicenseEntitlement(key, deviceId);
+      pro = entitlement.pro === true;
+      status = entitlement.status;
+      error = entitlement.error || '';
     }
     if (!deviceId) return json({ ok: false, error: 'device_required' }, 400);
     const rec = await getAiUsage(deviceId);
     const usage = rec.count || 0;
-    return json({ ok: true, pro: pro, usage: usage, limit: FREE_AI_LIMIT, remaining: pro ? -1 : Math.max(0, FREE_AI_LIMIT - usage) });
+    return json({ ok: true, pro: pro, status: status, error: error, usage: usage, limit: FREE_AI_LIMIT, remaining: pro ? -1 : Math.max(0, FREE_AI_LIMIT - usage), next_check_seconds: 1800 });
   }
 
   if (path === '/api/ai/direct-usage' && method === 'POST') {
@@ -1526,15 +1618,11 @@ async function handle(event, headers, method, path, query, bodyText) {
     const key = normalizeLicenseKey(payload.license_key);
     let isPro = false;
     if (key) {
-      const doc = await dbGet('licenses', key);
-      if (!doc) return json({ ok: false, error: 'license_not_activated' }, 403);
-      if (!(doc.activated || Number(doc.activated_at) > 0)) {
-        return json({ ok: false, error: 'license_not_activated' }, 403);
+      const entitlement = await getLicenseEntitlement(key, deviceId);
+      if (!entitlement.pro) {
+        return json({ ok: false, error: entitlement.error || 'pro_required', status: entitlement.status, pro: false }, 403);
       }
-      if (doc.device_id && doc.device_id !== deviceId) {
-        return json({ ok: false, error: 'device_not_bound' }, 403);
-      }
-      isPro = true;
+      isPro = entitlement.pro === true;
     }
 
     const rec = await getAiUsage(deviceId);

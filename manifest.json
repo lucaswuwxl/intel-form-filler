@@ -7,6 +7,7 @@
     "storage",
     "activeTab",
     "contextMenus",
+    "alarms",
     "identity",
     "identity.email"
   ],

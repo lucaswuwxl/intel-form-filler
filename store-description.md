@@ -40,6 +40,6 @@
 - 基础填充直连你配置的 AI 服务商
 - 随处问仅发送用户主动选中的文字到配置的 AI 服务商
 - AI 推荐经 许可证后端服务 校验后转发，不存储表单内容
-- Pro 激活记录激活码、设备标识、IP 与 Chrome 账号信息，用于防滥用与售后
+- Pro 激活记录激活码、设备标识、IP 与 Chrome 账号信息，用于防滥用与售后；扩展会在启动和约每 30 分钟通过 CloudBase 轻量接口校验激活码是否仍有效
 - 完整隐私政策见 https://ai-form-filler-license.lucaswxl.workers.dev/privacy
 

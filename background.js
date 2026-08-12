@@ -2,6 +2,11 @@
 // CloudBase 部署后替换为默认域名，如 https://aff-xxxx.service.tcloudbase.com
 const LICENSE_SERVICE_URL = 'https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com';
 const DIRECT_AI_ENTITLEMENT_CACHE_STORAGE_KEY = 'directAiEntitlementCache';
+const LICENSE_STATUS_CACHE_STORAGE_KEY = 'licenseStatusCache';
+const LICENSE_STATUS_ALARM_NAME = 'affLicenseStatusRefresh';
+const LICENSE_STATUS_REFRESH_MINUTES = 30;
+const LICENSE_STATUS_REFRESH_MS = LICENSE_STATUS_REFRESH_MINUTES * 60 * 1000;
+const LICENSE_STATUS_GRACE_MS = 24 * 60 * 60 * 1000;
 let directAiEntitlementMemoryCache = null;
 // Context menu
 chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['all'] }, function() { if (chrome.runtime.lastError) {} });
@@ -37,10 +42,18 @@ function migrateApiKeyToLocal() {
 }
 migrateProfileToLocal();
 migrateApiKeyToLocal();
-chrome.runtime.onStartup.addListener(() => { migrateProfileToLocal(); migrateApiKeyToLocal(); });
+scheduleLicenseStatusRefresh();
+refreshLicenseStatus({ force: true }).catch(function() {});
+chrome.runtime.onStartup.addListener(() => {
+  migrateProfileToLocal();
+  migrateApiKeyToLocal();
+  scheduleLicenseStatusRefresh();
+  refreshLicenseStatus({ force: true }).catch(function() {});
+});
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'sync' && changes.licenseKey) {
     var oldLicenseKey = changes.licenseKey.oldValue || '';
+    refreshLicenseStatus({ force: true }).catch(function() {});
     if (!oldLicenseKey) return;
     getDeviceId().then(function(deviceId) {
       return clearCachedDirectAiEntitlement(getDirectAiEntitlementCacheKey(deviceId, oldLicenseKey));
@@ -49,6 +62,8 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 chrome.runtime.onInstalled.addListener((details) => {
+  scheduleLicenseStatusRefresh();
+  refreshLicenseStatus({ force: true }).catch(function() {});
   if (details.reason === 'install') {
     chrome.contextMenus.create({
       id: 'openSettings',
@@ -88,6 +103,14 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   }
 });
 
+if (chrome.alarms && chrome.alarms.onAlarm) {
+  chrome.alarms.onAlarm.addListener(function(alarm) {
+    if (alarm && alarm.name === LICENSE_STATUS_ALARM_NAME) {
+      refreshLicenseStatus({ force: true }).catch(function() {});
+    }
+  });
+}
+
 // Keyboard shortcut: Ctrl+Shift+X triggers fill on active tab
 chrome.commands.onCommand.addListener((command) => {
   if (command === 'ai-fill') {
@@ -119,19 +142,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const customCount = Object.keys(profile).filter(function(k) { return DEFAULT_KEYS.indexOf(k) === -1; }).length;
         let usage = data.aiTotalUsage || 0;
         let licenseActive = data.licenseActive === true;
+        let licenseStatus = licenseActive ? 'active' : 'inactive';
+        let licenseStatusCached = false;
         try {
-          const deviceId = await getDeviceId();
-          const resp = await fetch(LICENSE_SERVICE_URL + '/api/ai/status', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ device_id: deviceId, license_key: data.licenseKey || '' }),
-          });
-          const sd = await resp.json();
+          const sd = await refreshLicenseStatus({ force: false });
           if (sd && sd.ok) {
             licenseActive = sd.pro === true;
+            licenseStatus = sd.status || licenseStatus;
+            licenseStatusCached = sd.cached === true;
             if (typeof sd.usage === 'number') usage = sd.usage;
-            chrome.storage.sync.set({ aiTotalUsage: usage, licenseActive: licenseActive });
-            await syncCachedDirectAiEntitlement(deviceId, data.licenseKey || '', licenseActive, usage);
+          } else if (sd && sd.status) {
+            licenseActive = false;
+            licenseStatus = sd.status;
           }
         } catch (e) {}
         sendResponse({
@@ -139,6 +161,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           dailyCount: data.totalCount || 0,
           previewMode: data.previewMode !== false,
           licenseActive: licenseActive,
+          licenseStatus: licenseStatus,
+          licenseStatusCached: licenseStatusCached,
           aiTotalUsage: usage,
           aiTotalLimit: 10,
           aiTotalRemaining: licenseActive ? -1 : Math.max(0, 10 - usage),
@@ -191,6 +215,151 @@ function getDirectAiEntitlementCacheKey(deviceId, licenseKey) {
 
 function getSessionStorageArea() {
   return chrome.storage && chrome.storage.session ? chrome.storage.session : null;
+}
+
+function scheduleLicenseStatusRefresh() {
+  if (!chrome.alarms || typeof chrome.alarms.create !== 'function') return;
+  try {
+    chrome.alarms.create(LICENSE_STATUS_ALARM_NAME, {
+      periodInMinutes: LICENSE_STATUS_REFRESH_MINUTES,
+      delayInMinutes: LICENSE_STATUS_REFRESH_MINUTES,
+    });
+  } catch (e) {}
+}
+
+function getStoredLicenseStatusCache() {
+  return new Promise(function(resolve) {
+    chrome.storage.local.get([LICENSE_STATUS_CACHE_STORAGE_KEY], function(d) {
+      resolve((d && d[LICENSE_STATUS_CACHE_STORAGE_KEY]) || null);
+    });
+  });
+}
+
+function setStoredLicenseStatusCache(cache) {
+  return new Promise(function(resolve) {
+    var data = {};
+    data[LICENSE_STATUS_CACHE_STORAGE_KEY] = cache;
+    chrome.storage.local.set(data, function() { resolve(); });
+  });
+}
+
+function removeStoredLicenseStatusCache() {
+  return new Promise(function(resolve) {
+    chrome.storage.local.remove([LICENSE_STATUS_CACHE_STORAGE_KEY], function() { resolve(); });
+  });
+}
+
+function licenseStatusCacheMatches(cache, deviceId, licenseKey) {
+  return cache &&
+    cache.device_id === deviceId &&
+    normalizeDirectAiLicenseKey(cache.license_key) === normalizeDirectAiLicenseKey(licenseKey);
+}
+
+function isLicenseStatusCacheFresh(cache) {
+  return cache && Number(cache.next_check_at || 0) > Date.now();
+}
+
+function isLicenseStatusCacheWithinGrace(cache) {
+  var checkedAt = Number(cache && cache.checked_at) || 0;
+  return checkedAt > 0 && Date.now() - checkedAt <= LICENSE_STATUS_GRACE_MS;
+}
+
+function normalizeLicenseStatusResponse(data) {
+  var status = data && data.status ? String(data.status) : (data && data.pro === true ? 'active' : 'inactive');
+  var pro = data && data.pro === true && status === 'active';
+  return {
+    ok: data && data.ok === true,
+    pro: pro,
+    status: status,
+    usage: typeof (data && data.usage) === 'number' ? data.usage : undefined,
+    nextCheckSeconds: Math.max(60, Number(data && data.next_check_seconds) || LICENSE_STATUS_REFRESH_MS / 1000),
+  };
+}
+
+async function applyLicenseStatus(deviceId, licenseKey, info) {
+  var now = Date.now();
+  var cache = {
+    device_id: deviceId,
+    license_key: licenseKey || '',
+    pro: info.pro === true,
+    status: info.status || (info.pro ? 'active' : 'inactive'),
+    checked_at: now,
+    next_check_at: now + Math.max(60, Number(info.nextCheckSeconds) || LICENSE_STATUS_REFRESH_MS / 1000) * 1000,
+  };
+  if (typeof info.usage === 'number') cache.usage = info.usage;
+  await setStoredLicenseStatusCache(cache);
+  var syncPatch = { licenseActive: cache.pro };
+  if (typeof info.usage === 'number') syncPatch.aiTotalUsage = info.usage;
+  chrome.storage.sync.set(syncPatch);
+  await syncCachedDirectAiEntitlement(deviceId, licenseKey || '', cache.pro, info.usage);
+  return cache;
+}
+
+async function refreshLicenseStatus(options) {
+  var opts = options || {};
+  const st = await chrome.storage.sync.get(['licenseKey', 'aiTotalUsage', 'licenseActive']);
+  const deviceId = await getDeviceId();
+  const licenseKey = st.licenseKey || '';
+  const cache = await getStoredLicenseStatusCache();
+  if (!opts.force && licenseStatusCacheMatches(cache, deviceId, licenseKey) && isLicenseStatusCacheFresh(cache)) {
+    var cachedUsage = typeof cache.usage === 'number' ? cache.usage : (st.aiTotalUsage || 0);
+    if (typeof st.aiTotalUsage === 'number' && st.aiTotalUsage > cachedUsage) {
+      cachedUsage = st.aiTotalUsage;
+      cache.usage = cachedUsage;
+      await setStoredLicenseStatusCache(cache);
+    }
+    return {
+      ok: true,
+      cached: true,
+      pro: cache.pro === true,
+      status: cache.status || (cache.pro ? 'active' : 'inactive'),
+      usage: cachedUsage,
+      grace: false,
+    };
+  }
+  if (!normalizeDirectAiLicenseKey(licenseKey)) {
+    await removeStoredLicenseStatusCache();
+    chrome.storage.sync.set({ licenseActive: false });
+    await clearCachedDirectAiEntitlement();
+    return { ok: true, pro: false, status: 'missing_license', usage: st.aiTotalUsage || 0 };
+  }
+  let resp;
+  try {
+    resp = await fetch(LICENSE_SERVICE_URL + '/api/ai/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id: deviceId, license_key: licenseKey }),
+    });
+  } catch (e) {
+    if (licenseStatusCacheMatches(cache, deviceId, licenseKey) && cache.pro === true && isLicenseStatusCacheWithinGrace(cache)) {
+      return { ok: true, cached: true, grace: true, pro: true, status: cache.status || 'active', usage: cache.usage };
+    }
+    chrome.storage.sync.set({ licenseActive: false });
+    await clearCachedDirectAiEntitlement(getDirectAiEntitlementCacheKey(deviceId, licenseKey));
+    return { ok: false, pro: false, status: 'network_error', error: e.message };
+  }
+  const data = await resp.json();
+  if (!resp.ok || !data || data.ok !== true) {
+    var errorStatus = (data && data.status) || (data && data.error) || ('http_' + resp.status);
+    if (resp.status >= 500 && licenseStatusCacheMatches(cache, deviceId, licenseKey) && cache.pro === true && isLicenseStatusCacheWithinGrace(cache)) {
+      return { ok: true, cached: true, grace: true, pro: true, status: cache.status || 'active', usage: cache.usage };
+    }
+    await applyLicenseStatus(deviceId, licenseKey, {
+      pro: false,
+      status: errorStatus,
+      usage: typeof (data && data.usage) === 'number' ? data.usage : st.aiTotalUsage,
+      nextCheckSeconds: LICENSE_STATUS_REFRESH_MS / 1000,
+    });
+    return { ok: false, pro: false, status: errorStatus };
+  }
+  const info = normalizeLicenseStatusResponse(data);
+  const updated = await applyLicenseStatus(deviceId, licenseKey, info);
+  return {
+    ok: true,
+    pro: updated.pro,
+    status: updated.status,
+    usage: typeof updated.usage === 'number' ? updated.usage : (st.aiTotalUsage || 0),
+  };
 }
 
 function getSessionDirectAiEntitlementCache() {
@@ -409,6 +578,14 @@ async function syncDirectAiUsage(msg, options) {
     await clearCachedDirectAiEntitlement();
     throw new Error('pro_required');
   }
+  if (opts.requirePro === true) {
+    const status = await refreshLicenseStatus({ force: false });
+    if (!status || status.pro !== true) {
+      chrome.storage.sync.set({ licenseActive: false });
+      await clearCachedDirectAiEntitlement(cacheKey);
+      throw new Error((status && status.status) || 'pro_required');
+    }
+  }
   if (opts.requirePro === true && opts.consume !== true) {
     const cached = await getCachedDirectAiEntitlement(cacheKey);
     if (cached) {
@@ -521,6 +698,13 @@ async function handleCallAI(msg) {
     if (!data || data.ok !== true) {
       if (data && typeof data.usage === 'number') {
         chrome.storage.sync.set({ aiTotalUsage: data.usage });
+      }
+      if (data && typeof data.pro === 'boolean') {
+        chrome.storage.sync.set({ licenseActive: data.pro === true });
+        if (data.pro !== true) {
+          await clearCachedDirectAiEntitlement();
+          refreshLicenseStatus({ force: true }).catch(function() {});
+        }
       }
       const errCode = data && data.error;
       throw new Error((data && data.error) || '推荐服务调用失败');

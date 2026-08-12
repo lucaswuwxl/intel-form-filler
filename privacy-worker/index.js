@@ -32,10 +32,11 @@ const PRIVACY_HTML = `<!doctype html>
     <p>When Custom API is selected, model requests are sent directly from the browser extension to the configured model endpoint. They do not pass through the recommendation proxy. If local entitlement cache is missing or expired, the extension may call a lightweight entitlement endpoint to check Pro status. That endpoint receives only a device identifier and, when available, a license key. It does not receive API keys, form fields, user profiles, prompts, or model responses.</p>
 
     <h2>5. Ask Anywhere</h2>
-    <p>When the user selects text on a web page and uses Ask Anywhere from the context menu, only the selected text is sent directly from the extension to the AI service or custom model endpoint configured by the user. Ask Anywhere requests do not pass through the license backend and do not include user profiles, license keys, or form fields.</p>
+    <p>When the user selects text on a web page and triggers the AI Fill entry or shortcut, only the selected text is sent directly from the extension to the AI service or custom model endpoint configured by the user. Ask Anywhere requests do not pass through the license backend and do not include user profiles, license keys, or form fields.</p>
 
     <h2>6. Pro activation</h2>
     <p>During Pro activation, we may store the license key, activation time, device identifier, IP address, country or region, browser user agent, platform, language, timezone, and, when Chrome account information is available, the Chrome account email and account ID. This data is used for license verification, abuse prevention, customer support, and dispute handling.</p>
+    <p>The extension checks whether a Pro license remains valid when the browser starts and about every 30 minutes. This lightweight check sends only the device identifier and license key, and does not send API keys, form fields, user profiles, selected text, prompts, or AI responses.</p>
 
     <h2>7. Retention</h2>
     <p>Activation records and usage counters are stored in a cloud database for the period needed for license verification, support, and anti-abuse purposes. To request deletion of records associated with a license key, contact us using the email below and provide the relevant license key for verification.</p>
@@ -48,6 +49,7 @@ const PRIVACY_HTML = `<!doctype html>
       <li>storage: stores settings and user profiles locally in the browser.</li>
       <li>activeTab: reads the current page form structure when the user starts filling.</li>
       <li>contextMenus: provides right-click entry points for form filling and Ask Anywhere.</li>
+      <li>alarms: schedules a lightweight Pro license status check about every 30 minutes.</li>
       <li>identity and identity.email: reads Chrome account information during Pro activation for identity confirmation, abuse prevention, and support verification.</li>
       <li>host permissions: identifies forms and shows fill controls on pages visited by the user.</li>
     </ul>

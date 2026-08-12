@@ -773,8 +773,8 @@ function triggerGlow(form) {
         rawResult = await callAI(storage, fields, profileForAI, recommendMode, surveyMode);
       } catch (err) {
         const msg = err && err.message ? err.message : '';
-        if (!surveyMode && recommendMode && aiRecommendOn && /(quota_exhausted|rate_limited|pro_required)/.test(msg)) {
-          showToast(/pro_required/.test(msg) ? '自定义 API 的 AI 推荐需要 Pro，已切换为档案匹配填充' : 'AI 推荐次数已用完，已切换为档案匹配填充', false);
+        if (!surveyMode && recommendMode && aiRecommendOn && /(quota_exhausted|rate_limited|pro_required|license_revoked|license_expired|license_not_activated|device_not_bound|device_mismatch|revoked|expired)/.test(msg)) {
+          showToast(/(pro_required|license_revoked|license_expired|license_not_activated|device_not_bound|device_mismatch|revoked|expired)/.test(msg) ? 'Pro 权益不可用，已切换为档案匹配填充' : 'AI 推荐次数已用完，已切换为档案匹配填充', false);
           effectiveRecommendMode = false;
           setFillLoadingText(fillLoading, '\u6b63\u5728\u6539\u7528\u6863\u6848\u5339\u914d...', '\u5df2\u4e3a\u4f60\u5207\u6362\u5230\u53ef\u7528\u65b9\u5f0f');
           rawResult = await callAI(storage, fields, profileForAI, false, false);

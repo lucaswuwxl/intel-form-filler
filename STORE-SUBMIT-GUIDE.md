@@ -55,7 +55,7 @@ AI Form Filler - 智能填表助手
 - 基础填充直连你配置的 AI 服务商
 - 随处问仅发送用户主动选中的文字到配置的 AI 服务商，不经过许可证后端
 - AI 推荐经许可证后端校验后转发，不存储表单内容
-- Pro 激活记录激活码、设备标识、IP 与 Chrome 账号信息，用于防滥用与售后
+- Pro 激活记录激活码、设备标识、IP 与 Chrome 账号信息，用于防滥用与售后；扩展会在启动和约每 30 分钟通过 CloudBase 轻量接口校验激活码是否仍有效
 - 完整隐私政策见 https://ai-form-filler-license.lucaswxl.workers.dev/privacy
 ```
 
@@ -92,6 +92,7 @@ https://ai-form-filler-license.lucaswxl.workers.dev/privacy
 | storage | 在浏览器本地保存用户设置、个人信息档案和使用次数统计。 |
 | activeTab | 读取当前标签页的表单结构，用于识别字段并注入“AI 填充”按钮。 |
 | contextMenus | 在右键菜单提供“AI 填充”入口；当用户已选中文字时，同一入口会触发随处问。 |
+| alarms | 每 30 分钟静默校验 Pro 激活码状态，用于管理员失效激活码后及时撤销本地 Pro 权益。 |
 | identity | Pro 激活时获取 Chrome 登录账号邮箱与 ID，用于激活码校验、防止一码多用和售后核对。 |
 | 访问所有网站（<all_urls>） | 需要在用户访问的任意网页上识别表单并执行填充，这是核心功能所必需。 |
 | all_frames | 表单可能出现在内嵌 iframe（如登录框、支付表单），需要识别所有框架。 |

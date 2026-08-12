@@ -1399,9 +1399,119 @@ function parseSurveyQuestions(userMessage) {
     }));
     ok("server-confirmed pro bypasses 10-use quota", proQuota.toast.indexOf("已用完") < 0 && proQuota.values.length >= 1, JSON.stringify(proQuota));
 
+    await page.goto("chrome-extension://" + extId + "/options/options.html");
+    await page.waitForSelector("#apiProvider", { timeout: 8000 });
+    await sw.evaluate(() => {
+      const realFetch = globalThis.fetch.bind(globalThis);
+      globalThis.fetch = async (url, opts) => {
+        const u = String(url || "");
+        if (u.indexOf("ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/status") >= 0) {
+          return new Response(JSON.stringify({ ok: true, pro: false, status: "revoked", error: "license_revoked", usage: 0, limit: 10, remaining: 10, next_check_seconds: 1800 }), {
+            status: 200, headers: { "Content-Type": "application/json" },
+          });
+        }
+        return realFetch(url, opts);
+      };
+    });
+    await page.evaluate(async () => {
+      await new Promise((resolve) => {
+        chrome.storage.local.remove(["licenseStatusCache"], () => {
+          chrome.storage.sync.set({
+            licenseActive: true,
+            licenseKey: "TEST-REVOKED-KEY",
+            aiTotalUsage: 0,
+          }, resolve);
+        });
+      });
+    });
+    await wait(300);
+    const revokedStatus = await page.evaluate(async () => {
+      return new Promise((resolve) => {
+        chrome.runtime.sendMessage({ type: "getStatus" }, (status) => {
+          chrome.storage.sync.get(["licenseActive"], (sync) => {
+            resolve({ status, sync });
+          });
+        });
+      });
+    });
+    ok("revoked license status downgrades local pro", revokedStatus.status && revokedStatus.status.licenseActive === false && revokedStatus.status.licenseStatus === "revoked" && revokedStatus.sync.licenseActive === false, JSON.stringify(revokedStatus));
+
+    await page.goto("chrome-extension://" + extId + "/options/options.html");
+    await page.waitForSelector("#apiProvider", { timeout: 8000 });
+    await page.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true,
+          previewMode: true,
+          aiRecommend: true,
+          learningMode: false,
+          licenseActive: true,
+          licenseKey: "TEST-REVOKED-KEY",
+          apiProvider: "deepseek",
+          apiEndpoint: mockEndpoint,
+          apiModel: "deepseek-v4-flash",
+          aiTotalUsage: 0,
+        }, () => {
+          chrome.storage.local.set({ profile: { phone: "15087902089" }, apiKey: "sk-verify-mock" }, resolve);
+        });
+      });
+    }, mockEndpoint);
+    await sw.evaluate(() => {
+      const realFetch = globalThis.fetch.bind(globalThis);
+      globalThis.fetch = async (url, opts) => {
+        const u = String(url || "");
+        if (u.indexOf("ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/recommend") >= 0) {
+          return new Response(JSON.stringify({ ok: true, pro: false, usage: 1, remaining: 9, result: { "0": "13800138000" } }), {
+            status: 200, headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (u.indexOf("ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/status") >= 0) {
+          return new Response(JSON.stringify({ ok: true, pro: false, status: "revoked", error: "license_revoked", usage: 0, limit: 10, remaining: 10, next_check_seconds: 1800 }), {
+            status: 200, headers: { "Content-Type": "application/json" },
+          });
+        }
+        return realFetch(url, opts);
+      };
+    });
+    await page.goto("http://127.0.0.1:" + port + "/");
+    await page.waitForSelector("input", { timeout: 5000 });
+    await page.locator("input").first().focus();
+    await page.waitForSelector(".aff-btn.aff-visible", { timeout: 8000 });
+    await page.click(".aff-btn");
+    await page.waitForSelector(".aff-preview-overlay", { timeout: 15000 });
+    await page.waitForSelector(".aff-preview-item", { timeout: 8000 });
+    const revokedFallback = await page.evaluate(() => ({
+      toast: Array.from(document.querySelectorAll(".aff-toast")).map(x => x.textContent).join("|"),
+      values: Array.from(document.querySelectorAll(".aff-preview-value")).map(x => x.textContent),
+    }));
+    ok("revoked license can still use free ai recommend quota", revokedFallback.toast.indexOf("Pro") < 0 && revokedFallback.values.join(",") === "13800138000", JSON.stringify(revokedFallback));
+    await page.goto("chrome-extension://" + extId + "/popup/popup.html");
+    await page.waitForSelector("#aiQuotaText", { timeout: 8000 });
+    const freeUsageStatus = await page.evaluate(() => ({
+      quotaText: document.querySelector("#aiQuotaText") ? document.querySelector("#aiQuotaText").textContent : "",
+    }));
+    ok("free ai recommend usage is visible in popup", freeUsageStatus.quotaText === "1 / 10", JSON.stringify(freeUsageStatus));
+
     // Free user at the quota limit must still be blocked.
     await page.goto("chrome-extension://" + extId + "/options/options.html");
     await page.waitForSelector("#apiProvider", { timeout: 8000 });
+    await sw.evaluate(() => {
+      const realFetch = globalThis.fetch.bind(globalThis);
+      globalThis.fetch = async (url, opts) => {
+        const u = String(url || "");
+        if (u.indexOf("ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/recommend") >= 0) {
+          return new Response(JSON.stringify({ ok: false, error: "quota_exhausted", usage: 10, remaining: 0 }), {
+            status: 429, headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (u.indexOf("ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/status") >= 0) {
+          return new Response(JSON.stringify({ ok: true, pro: false, status: "missing_license", usage: 10, limit: 10, remaining: 0 }), {
+            status: 200, headers: { "Content-Type": "application/json" },
+          });
+        }
+        return realFetch(url, opts);
+      };
+    });
     await page.evaluate(async () => {
       await new Promise((resolve) => {
         chrome.storage.sync.set({

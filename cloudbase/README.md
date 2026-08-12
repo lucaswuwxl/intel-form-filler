@@ -119,7 +119,7 @@ ALIPAY_AMOUNT=9.90
 在浏览器或 PowerShell 中测试：
 
 ```powershell
-# 1. AI 状态接口
+# 1. AI 状态接口（返回 pro/status/usage/next_check_seconds，客户端启动和约每 30 分钟会调用）
 Invoke-RestMethod -Method Post -Uri "https://<你的默认域名>/api/ai/status" -ContentType "application/json" -Body '{"device_id":"test-device"}'
 
 # 2. 激活码校验（格式校验阶段）
@@ -129,7 +129,7 @@ Invoke-RestMethod -Method Post -Uri "https://<你的默认域名>/api/verify-lic
 # 浏览器打开 https://<你的默认域名>/buy
 
 # 4. 管理后台
-# 浏览器打开 https://<你的默认域名>/admin ，输入 ADMIN_TOKEN 后即可生成/导入/重置/删除激活码
+# 浏览器打开 https://<你的默认域名>/admin ，输入 ADMIN_TOKEN 后即可生成/查询/导入/重置/失效/恢复/删除激活码
 ```
 
 ## 八、从 Cloudflare Worker 迁移数据
