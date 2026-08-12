@@ -903,6 +903,18 @@ function triggerGlow(form) {
     });
   }
 
+  async function getAskApiStorage() {
+    const storage = await chrome.storage.sync.get(['apiEndpoint','apiModel','apiProvider']);
+    const localData = await new Promise(function(resolve) {
+      chrome.storage.local.get(['apiKey'], function(d) { resolve(d || {}); });
+    });
+    storage.apiKey = localData.apiKey || '';
+    if (!storage.apiKey || !storage.apiEndpoint) {
+      throw new Error('\u8bf7\u5148\u5728\u6269\u5c55\u8bbe\u7f6e\u4e2d\u914d\u7f6e API Key');
+    }
+    return storage;
+  }
+
   function renderInlineMarkdown(text) {
     var s = String(text || '');
     var out = '';
@@ -1012,13 +1024,12 @@ function triggerGlow(form) {
     return new Promise(function(resolve) {
       var overlay = document.createElement('div');
       overlay.className = 'aff-preview-overlay aff-ask-overlay';
-      var selectedPreview = collapsePreviewText(selectionText, 260);
       var renderedAnswer = renderAskMarkdown(answer);
       overlay.innerHTML = '<div class="aff-preview aff-ask-preview">' +
         '<h3><span class="aff-drag-grip">\u283f</span>\u968f\u5904\u95ee</h3>' +
         '<div class="aff-preview-item aff-ask-item">' +
-          '<span class="aff-preview-label">\u9009\u4e2d\u5185\u5bb9</span>' +
-          '<span class="aff-preview-value aff-ask-source">' + escapeHtml(selectedPreview) + '</span>' +
+          '<label class="aff-preview-label" for="aff-ask-question">\u95ee\u9898</label>' +
+          '<textarea id="aff-ask-question" class="aff-ask-question" rows="4">' + escapeHtml(selectionText) + '</textarea>' +
           '<button class="aff-copy-btn" data-copy="source" title="\u590d\u5236\u9009\u4e2d\u5185\u5bb9">&#9112;</button>' +
         '</div>' +
         '<div class="aff-preview-item aff-ask-item aff-ask-answer-item">' +
@@ -1028,10 +1039,13 @@ function triggerGlow(form) {
         '</div>' +
         '<div class="aff-preview-actions">' +
           '<button id="aff-cancel">\u5173\u95ed</button>' +
+          '<button id="aff-reanswer">\u91cd\u7b54</button>' +
           '<button id="aff-confirm" class="aff-primary">\u590d\u5236\u56de\u7b54</button>' +
         '</div>' +
       '</div>';
       document.body.appendChild(overlay);
+      var currentQuestion = selectionText;
+      var currentAnswer = answer;
       var closed = false;
       function cleanupActiveAskPreview() { close(false); }
       function close(value) {
@@ -1044,31 +1058,59 @@ function triggerGlow(form) {
       setActivePreviewCleanup(cleanupActiveAskPreview);
       enablePreviewMinimize(overlay, '\u968f\u5904\u95ee', function() { close(false); });
       makeDraggablePreview(overlay.querySelector('.aff-preview'));
+      var questionEl = overlay.querySelector('#aff-ask-question');
+      var answerEl = overlay.querySelector('.aff-ask-answer');
+      var reanswerBtn = overlay.querySelector('#aff-reanswer');
+      var copyAnswerBtn = overlay.querySelector('#aff-confirm');
       overlay.querySelector('#aff-cancel').onclick = function() { close(false); };
       overlay.querySelector('#aff-confirm').onclick = function() {
-        navigator.clipboard.writeText(answer).catch(function() {});
+        navigator.clipboard.writeText(currentAnswer).catch(function() {});
         showToast('\u5df2\u590d\u5236 AI \u56de\u7b54');
-        close(true);
+      };
+      reanswerBtn.onclick = async function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (closed) return;
+        var nextQuestion = String(questionEl.value || '').trim();
+        if (!nextQuestion) {
+          showToast('\u8bf7\u5148\u8f93\u5165\u8981\u8be2\u95ee\u7684\u5185\u5bb9', true);
+          return;
+        }
+        reanswerBtn.disabled = true;
+        copyAnswerBtn.disabled = true;
+        answerEl.classList.add('aff-ask-answer-loading');
+        answerEl.innerHTML = '<p class="aff-md-p">\u6b63\u5728\u91cd\u65b0\u751f\u6210...</p>';
+        try {
+          const storage = await getAskApiStorage();
+          const data = await callAskSelectionAI(storage, nextQuestion);
+          currentQuestion = data.question || nextQuestion;
+          currentAnswer = data.answer || '';
+          questionEl.value = currentQuestion;
+          answerEl.innerHTML = renderAskMarkdown(currentAnswer);
+          showToast('\u5df2\u91cd\u65b0\u751f\u6210');
+        } catch (err) {
+          answerEl.innerHTML = renderAskMarkdown(currentAnswer);
+          showToast('\u91cd\u7b54\u5931\u8d25: ' + ((err && err.message) || '\u672a\u77e5\u9519\u8bef'), true);
+        } finally {
+          answerEl.classList.remove('aff-ask-answer-loading');
+          reanswerBtn.disabled = false;
+          copyAnswerBtn.disabled = false;
+        }
       };
       overlay.querySelectorAll('.aff-copy-btn').forEach(function(btn) {
         btn.addEventListener('click', function(e) {
           e.stopPropagation();
           e.preventDefault();
-          var value = btn.getAttribute('data-copy') === 'source' ? selectionText : answer;
+          var value = btn.getAttribute('data-copy') === 'source' ? (questionEl.value || currentQuestion) : currentAnswer;
           navigator.clipboard.writeText(value).catch(function() {});
           showToast('\u5df2\u590d\u5236');
         });
       });
-      overlay.querySelectorAll('.aff-preview-value').forEach(function(v) {
-        v.addEventListener('click', function(e) {
-          e.stopPropagation();
-          e.preventDefault();
-          if (v.classList.contains('aff-ask-answer')) {
-            showFullTextPopup(answer, { title: 'AI \u56de\u7b54', markdown: true });
-          } else {
-            showFullTextPopup(selectionText, { title: '\u9009\u4e2d\u5185\u5bb9' });
-          }
-        });
+      questionEl.addEventListener('click', function(e) { e.stopPropagation(); });
+      answerEl.addEventListener('click', function(e) {
+        e.stopPropagation();
+        e.preventDefault();
+        showFullTextPopup(currentAnswer, { title: 'AI \u56de\u7b54', markdown: true });
       });
     });
   }
@@ -1086,15 +1128,7 @@ function triggerGlow(form) {
       '\u8bf7\u7a0d\u5019\uff0c\u56de\u7b54\u4f1a\u663e\u793a\u5728\u9884\u89c8\u754c\u9762'
     );
     try {
-      const storage = await chrome.storage.sync.get(['apiEndpoint','apiModel','apiProvider']);
-      const localData = await new Promise(function(resolve) {
-        chrome.storage.local.get(['apiKey'], function(d) { resolve(d || {}); });
-      });
-      storage.apiKey = localData.apiKey || '';
-      if (!storage.apiKey || !storage.apiEndpoint) {
-        showToast('\u8bf7\u5148\u5728\u6269\u5c55\u8bbe\u7f6e\u4e2d\u914d\u7f6e API Key', true);
-        return;
-      }
+      const storage = await getAskApiStorage();
       const data = await callAskSelectionAI(storage, selectionText);
       hideFillLoading(askLoading);
       askLoading = null;
@@ -1616,6 +1650,14 @@ function showToast(msg, isError) {
       return;
     }
     if (msg.type === 'triggerFill') {
+      var selectedText = getSelectedText('');
+      if (selectedText) {
+        handleAskSelection(selectedText).catch(function(err) {
+          showToast('\u968f\u5904\u95ee\u5931\u8d25: ' + ((err && err.message) || '\u672a\u77e5\u9519\u8bef'), true);
+        });
+        sendResponse({ ok: true, mode: 'ask' });
+        return;
+      }
       if (msg.source === 'contextMenu') {
         var rightClicked = lastRightClickedField;
         if (!rightClicked || !isFillableElement(rightClicked)) {

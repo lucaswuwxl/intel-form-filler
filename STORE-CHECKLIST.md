@@ -12,7 +12,7 @@
 - [x] 已生成 release/ai-form-filler-1.2.8.zip
 - [x] zip 已检查，不含 worker/、cloudbase/、.env、wrangler.toml、store-assets/
 - [x] JS 语法检查通过（background/content/options/popup）
-- [x] 真实 Chromium 端到端测试 76/76 通过（表单、问卷、试卷识别与回填、密码预览、等待态、自定义 API 权益缓存、随处问、Markdown 渲染、预览最小化）
+- [x] 真实 Chromium 端到端测试 79/79 通过（表单、问卷、试卷识别与回填、密码预览、等待态、自定义 API 权益缓存、随处问统一触发、Markdown 渲染、重答、预览最小化）
 - [x] 修复：暂停/启用开关、个人档案改存 local（长文本不再超 sync 8KB 配额）、激活失败不降级为本地通过
 
 ## 商店填写文案
@@ -32,7 +32,7 @@
 |------|------|
 | storage | 在浏览器本地保存用户设置和个人信息档案 |
 | activeTab | 读取当前页面表单结构并注入 AI 填充按钮 |
-| contextMenus | 在右键菜单提供“AI 填充”和“随处问”入口 |
+| contextMenus | 在右键菜单提供“AI 填充”入口；有选中文字时同一入口会触发随处问 |
 | identity | Pro 激活时获取 Chrome 登录账号信息，用于防滥用与售后核验 |
 | host_permissions（所有网站） | 插件需要在你访问的任意网页识别表单并执行填充，这是核心功能所必需 |
 | all_frames | 表单可能出现在 iframe 中（如内嵌登录/支付表单），需要识别所有框架 |

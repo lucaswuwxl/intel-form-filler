@@ -282,6 +282,10 @@
 .aff-ask-item .aff-preview-value{white-space:normal;line-height:1.65}
 .aff-ask-answer-item{align-items:start}
 .aff-ask-answer{max-height:42vh;overflow:auto}
+.aff-ask-question{width:100%;min-height:76px;max-height:180px;resize:vertical;box-sizing:border-box;border:1px solid #3a3a5e;border-radius:6px;background:#111827;color:#e6e8f4;padding:8px;font-family:inherit;font-size:12px;line-height:1.55;outline:none}
+.aff-ask-question:focus{border-color:#5a5aff;box-shadow:0 0 0 2px rgba(90,90,255,0.18)}
+.aff-ask-answer-loading{opacity:0.78}
+.aff-preview-actions button:disabled{opacity:0.55;cursor:not-allowed}
 .aff-markdown{word-break:break-word}
 .aff-markdown .aff-md-p{margin:0 0 10px;line-height:1.65}
 .aff-markdown .aff-md-p:last-child{margin-bottom:0}

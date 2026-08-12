@@ -3,10 +3,8 @@
 const LICENSE_SERVICE_URL = 'https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com';
 const DIRECT_AI_ENTITLEMENT_CACHE_STORAGE_KEY = 'directAiEntitlementCache';
 let directAiEntitlementMemoryCache = null;
-const ASK_SELECTION_CONTEXT_MENU_ID = 'aiAskSelection';
 // Context menu
 chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['all'] }, function() { if (chrome.runtime.lastError) {} });
-chrome.contextMenus.create({ id: ASK_SELECTION_CONTEXT_MENU_ID, title: '\uD83D\uDCAC \u968F\u5904\u95EE\uFF1AAI \u5206\u6790\u9009\u4E2D\u6587\u5B57', contexts: ['selection'] }, function() { if (chrome.runtime.lastError) {} });
 function migrateProfileToLocal() {
   chrome.storage.sync.get(['profile'], (d) => {
     const syncProfile = d.profile;
@@ -87,13 +85,6 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   }
   if (info.menuItemId === 'aiFill' && tab && tab.id != null) {
     chrome.tabs.sendMessage(tab.id, { type: 'triggerFill', source: 'contextMenu' }, function() { if (chrome.runtime.lastError) {} });
-  }
-  if (info.menuItemId === ASK_SELECTION_CONTEXT_MENU_ID && tab && tab.id != null) {
-    chrome.tabs.sendMessage(tab.id, {
-      type: 'triggerAskSelection',
-      source: 'contextMenu',
-      selectionText: info.selectionText || '',
-    }, function() { if (chrome.runtime.lastError) {} });
   }
 });
 

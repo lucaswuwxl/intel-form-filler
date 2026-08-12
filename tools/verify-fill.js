@@ -439,20 +439,27 @@ function parseSurveyQuestions(userMessage) {
           }
           console.log('MOCK PROMPT KEYS:', /Field \d+:/.test(userMsg) ? 'has fields' : 'NO FIELDS');
           if (userMsg.includes('Selected text:')) {
-            const askAnswer = [
-              'Input validation prevents bad data, improves security, and gives users clear feedback before registration is submitted.',
-              '',
-              '| Area | Benefit |',
-              '| --- | --- |',
-              '| Security | Blocks malformed input |',
-              '| UX | Shows clear errors |',
-              '',
-              '```js',
-              'function validateEmail(value) {',
-              '  return /@/.test(value);',
-              '}',
-              '```',
-            ].join('\n');
+            const askAnswer = userMsg.includes('Give two concise tips')
+              ? [
+                  'Two concise tips:',
+                  '',
+                  '- Validate on both client and server.',
+                  '- Show clear field-level error messages.',
+                ].join('\n')
+              : [
+                  'Input validation prevents bad data, improves security, and gives users clear feedback before registration is submitted.',
+                  '',
+                  '| Area | Benefit |',
+                  '| --- | --- |',
+                  '| Security | Blocks malformed input |',
+                  '| UX | Shows clear errors |',
+                  '',
+                  '```js',
+                  'function validateEmail(value) {',
+                  '  return /@/.test(value);',
+                  '}',
+                  '```',
+                ].join('\n');
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify({ choices: [{ message: { content: askAnswer } }] }));
             return;
@@ -750,16 +757,17 @@ function parseSurveyQuestions(userMessage) {
       return sel.toString();
     });
     ok('ask anywhere text selected', selectedAskText.indexOf('input validation') >= 0, selectedAskText);
-    await serviceWorker.evaluate(() => new Promise((resolve) => {
+    const askTriggerResp = await serviceWorker.evaluate(() => new Promise((resolve) => {
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        chrome.tabs.sendMessage(tabs[0].id, { type: 'triggerAskSelection', source: 'test' }, (resp) => resolve(resp || null));
+        chrome.tabs.sendMessage(tabs[0].id, { type: 'triggerFill', source: 'shortcut' }, (resp) => resolve(resp || null));
       });
     }));
+    ok('smart trigger routes selected text to ask anywhere', askTriggerResp && askTriggerResp.ok === true && askTriggerResp.mode === 'ask', JSON.stringify(askTriggerResp));
     await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
     await page.waitForSelector('.aff-ask-answer', { timeout: 8000 });
     const askPreview = await page.evaluate(() => ({
       title: document.querySelector('.aff-preview h3') ? document.querySelector('.aff-preview h3').textContent : '',
-      source: document.querySelector('.aff-ask-source') ? document.querySelector('.aff-ask-source').textContent : '',
+      source: document.querySelector('.aff-ask-question') ? document.querySelector('.aff-ask-question').value : '',
       answer: document.querySelector('.aff-ask-answer') ? document.querySelector('.aff-ask-answer').textContent : '',
       hasTable: !!document.querySelector('.aff-ask-answer table'),
       hasCodeBlock: !!document.querySelector('.aff-ask-answer pre code'),
@@ -781,6 +789,21 @@ function parseSurveyQuestions(userMessage) {
     ok('ask anywhere detail renders markdown code block', askDetail.hasCodeBlock && askDetail.codeText.indexOf('validateEmail') >= 0, JSON.stringify(askDetail));
     await page.click('.aff-text-popup-close');
     await wait(100);
+    await page.fill('.aff-ask-question', 'Give two concise tips for validating registration forms.');
+    await page.click('#aff-reanswer');
+    await page.waitForFunction(() => {
+      const answer = document.querySelector('.aff-ask-answer');
+      return answer && answer.textContent.indexOf('Two concise tips') >= 0;
+    }, { timeout: 10000 });
+    const askReanswer = await page.evaluate(() => ({
+      question: document.querySelector('.aff-ask-question') ? document.querySelector('.aff-ask-question').value : '',
+      answer: document.querySelector('.aff-ask-answer') ? document.querySelector('.aff-ask-answer').textContent : '',
+      hasList: !!document.querySelector('.aff-ask-answer .aff-md-list'),
+    }));
+    ok('ask anywhere can edit question and re-answer', askReanswer.question.indexOf('two concise tips') >= 0 && askReanswer.answer.indexOf('field-level error') >= 0 && askReanswer.hasList, JSON.stringify(askReanswer));
+    await page.click('#aff-confirm');
+    await wait(100);
+    ok('ask anywhere copy keeps preview open', await page.evaluate(() => !!document.querySelector('.aff-preview-overlay') && !!document.querySelector('.aff-ask-answer')), 'preview still open');
     await page.click('.aff-preview-minimize');
     await wait(100);
     const askMinimized = await page.evaluate(() => {
