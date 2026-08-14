@@ -40,6 +40,31 @@ function migrateApiKeyToLocal() {
     });
   });
 }
+
+function isPotentiallyInjectableUrl(url) {
+  return /^(https?:|file:)/i.test(String(url || ''));
+}
+
+function injectContentIntoExistingTabs() {
+  if (!chrome.tabs || !chrome.scripting || typeof chrome.tabs.query !== 'function') return;
+  chrome.tabs.query({}, function(tabs) {
+    if (chrome.runtime.lastError) return;
+    (tabs || []).forEach(function(tab) {
+      if (!tab || tab.id == null || !isPotentiallyInjectableUrl(tab.url)) return;
+      try {
+        chrome.scripting.insertCSS({
+          target: { tabId: tab.id, allFrames: true },
+          files: ['content.css'],
+        }, function() { if (chrome.runtime.lastError) {} });
+        chrome.scripting.executeScript({
+          target: { tabId: tab.id, allFrames: true },
+          files: ['content.js'],
+        }, function() { if (chrome.runtime.lastError) {} });
+      } catch (e) {}
+    });
+  });
+}
+
 migrateProfileToLocal();
 migrateApiKeyToLocal();
 scheduleLicenseStatusRefresh();
@@ -64,6 +89,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 chrome.runtime.onInstalled.addListener((details) => {
   scheduleLicenseStatusRefresh();
   refreshLicenseStatus({ force: true }).catch(function() {});
+  injectContentIntoExistingTabs();
   if (details.reason === 'install') {
     chrome.contextMenus.create({
       id: 'openSettings',

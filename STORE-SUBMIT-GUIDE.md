@@ -4,7 +4,7 @@
 
 ## 1. 上传包（Package）
 
-文件：`release/ai-form-filler-1.2.8.zip`
+文件：`release/ai-form-filler-1.2.9.zip`
 
 已确认包内只含运行时文件：`manifest.json`、`background.js`、`content.js`、`content.css`、`options/`、`popup/`、`icons/`。
 
@@ -91,8 +91,9 @@ https://ai-form-filler-license.lucaswxl.workers.dev/privacy
 |------|------|
 | storage | 在浏览器本地保存用户设置、个人信息档案和使用次数统计。 |
 | activeTab | 读取当前标签页的表单结构，用于识别字段并注入“AI 填充”按钮。 |
+| scripting | 用于在扩展安装或更新后，将表单识别与填充所需的内容脚本和样式注入到用户已经打开的网页中，使插件无需用户手动刷新页面即可开始工作。该权限仅用于加载本扩展内置的 `content.js` 和 `content.css`，不执行远程代码，不修改与表单填充无关的页面内容，也不收集浏览历史。 |
 | contextMenus | 在右键菜单提供“AI 填充”入口；当用户已选中文字时，同一入口会触发随处问。 |
-| alarms | 每 30 分钟静默校验 Pro 激活码状态，用于管理员失效激活码后及时撤销本地 Pro 权益。 |
+| alarms | 用于定时刷新 Pro 许可证状态和 AI 使用额度缓存，例如每隔一段时间检查许可证是否仍有效，确保免费额度、Pro 权益和撤销状态显示准确。该权限只用于本地定时任务调度，不用于追踪用户行为，也不收集浏览记录。 |
 | identity | Pro 激活时获取 Chrome 登录账号邮箱与 ID，用于激活码校验、防止一码多用和售后核对。 |
 | 访问所有网站（<all_urls>） | 需要在用户访问的任意网页上识别表单并执行填充，这是核心功能所必需。 |
 | all_frames | 表单可能出现在内嵌 iframe（如登录框、支付表单），需要识别所有框架。 |
@@ -148,7 +149,7 @@ https://ai-form-filler-license.lucaswxl.workers.dev/privacy
 | 网站内容 | 是 | 用户触发填充时读取当前页面的表单字段（标签、类型、placeholder、选项）并发送到其配置的 AI 服务商用于匹配填充；不读取或上传页面中的其他内容。 |
 ## 7. 提交顺序
 
-1. Package：上传 `release/ai-form-filler-1.2.8.zip`。
+1. Package：上传 `release/ai-form-filler-1.2.9.zip`。
 2. Store listing：按第 2 节填写名称、简介、详细描述、类别、语言，并填写单一用途说明。
 3. Privacy practices：填写隐私政策 URL、数据使用问卷和权限理由（第 3、4 节）。
 4. Visual assets：上传图标、宣传图与截图（第 5、6 节）。

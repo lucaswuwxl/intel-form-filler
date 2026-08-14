@@ -2,6 +2,10 @@
 (() => {
   'use strict';
 
+  const CONTENT_INSTANCE_KEY = '__AI_FORM_FILLER_CONTENT_LOADED__';
+  if (window[CONTENT_INSTANCE_KEY]) return;
+  window[CONTENT_INSTANCE_KEY] = true;
+
   let currentBtn = null;
   let activeForm = null;
   let hideTimer = null;
@@ -606,6 +610,7 @@ function triggerGlow(form) {
 
   // Per-form mouseenter/mouseleave — clean and predictable
   function attachToForm(form) {
+    if (attachedContainers.has(form)) return;
     attachedContainers.add(form);
     form.addEventListener('mouseenter', () => {
       if (!isEnabled) return;
