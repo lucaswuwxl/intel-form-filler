@@ -11,6 +11,66 @@ const EXT_PATH = process.env.EXT_PATH || path.resolve(__dirname, '..');
 const CHROME = process.env.CHROME_PATH || 'C:/Users/lucas/AppData/Local/ms-playwright/chromium-1091/chrome-win/chrome.exe';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
+// Run the real preserveConfigOnUpdate migration from background.js against a
+// mock chrome.storage so the config-inheritance behavior can be asserted
+// without depending on extension reload timing.
+async function verifyPreserveConfigOnUpdate() {
+  const src = fs.readFileSync(path.join(EXT_PATH, 'background.js'), 'utf8');
+  const start = src.indexOf('const PROVIDER_DEFAULTS = {');
+  const endMarker = 'function preserveConfigOnUpdate()';
+  const end = src.indexOf(endMarker);
+  if (start < 0 || end < 0) throw new Error('preserveConfigOnUpdate not found in background.js');
+  const fnEnd = src.indexOf('\n}\n', end);
+  if (fnEnd < 0) throw new Error('preserveConfigOnUpdate body not found in background.js');
+  const slice = src.slice(start, fnEnd + 3);
+
+  function makeArea(state) {
+    return {
+      get(keys, cb) {
+        const out = {};
+        const list = Array.isArray(keys) ? keys : [keys];
+        list.forEach(k => { if (k in state) out[k] = state[k]; });
+        setTimeout(() => cb(out), 0);
+      },
+      set(value, cb) { Object.assign(state, value); setTimeout(() => cb(), 0); },
+      remove(keys, cb) {
+        const list = Array.isArray(keys) ? keys : [keys];
+        list.forEach(k => { delete state[k]; });
+        setTimeout(() => cb(), 0);
+      },
+    };
+  }
+
+  const syncState = {
+    apiProvider: 'custom',
+    apiEndpoint: 'https://relay.example.com/v1/chat/completions',
+    apiModel: 'relay-updated-model',
+    apiKey: 'sk-legacy-sync',
+    licenseActive: true,
+    licenseKey: 'TEST-PRO-KEY',
+    aiTotalUsage: 3,
+  };
+  const localState = {};
+  const chromeMock = {
+    storage: {
+      sync: makeArea(syncState),
+      local: makeArea(localState),
+    },
+  };
+
+  const fn = new Function('chrome', 'console', slice + '\nreturn preserveConfigOnUpdate;');
+  const preserve = fn(chromeMock, { warn: () => {} });
+  await preserve();
+  return {
+    custom: localState.apiProviderConfigs && localState.apiProviderConfigs.custom,
+    localApiKey: localState.apiKey,
+    syncApiKey: syncState.apiKey || '',
+    licenseActive: syncState.licenseActive,
+    licenseKey: syncState.licenseKey,
+    aiTotalUsage: syncState.aiTotalUsage,
+  };
+}
+
 const PAGE_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>手机号绑定</title></head>
 <body>
 <div id="root">
@@ -727,6 +787,12 @@ function parseSurveyQuestions(userMessage) {
       model: document.querySelector('#apiModel').value,
     }));
     ok('api config repairs stale DeepSeek model copied from OpenAI', repairedDeepseekConfig.endpoint === 'https://api.deepseek.com/chat/completions' && repairedDeepseekConfig.model === 'deepseek-v4-flash', JSON.stringify(repairedDeepseekConfig));
+
+    // Simulate an extension update: legacy sync keys + active license must survive.
+    const inheritedConfig = await verifyPreserveConfigOnUpdate();
+    ok('extension update inherits provider config and license state',
+      inheritedConfig.custom && inheritedConfig.custom.apiEndpoint === 'https://relay.example.com/v1/chat/completions' && inheritedConfig.custom.apiModel === 'relay-updated-model' && inheritedConfig.custom.apiKey === 'sk-legacy-sync' && inheritedConfig.localApiKey === 'sk-legacy-sync' && inheritedConfig.syncApiKey === '' && inheritedConfig.licenseActive === true && inheritedConfig.licenseKey === 'TEST-PRO-KEY' && inheritedConfig.aiTotalUsage === 3,
+      JSON.stringify(inheritedConfig));
 
     // Seed storage from a real extension page.
     await page.goto('chrome-extension://' + extId + '/options/options.html');

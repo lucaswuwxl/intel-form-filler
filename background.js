@@ -41,6 +41,93 @@ function migrateApiKeyToLocal() {
   });
 }
 
+const PROVIDER_DEFAULTS = {
+  deepseek: { url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-v4-flash' },
+  qwen: { url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen-plus' },
+  openai: { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' },
+  zhipu: { url: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4-flash' },
+  moonshot: { url: 'https://api.moonshot.cn/v1/chat/completions', model: 'moonshot-v1-8k' },
+  custom: { url: '', model: '' },
+};
+
+function storageGetPromise(area, keys) {
+  return new Promise(function(resolve) {
+    area.get(keys, function(d) { resolve(d || {}); });
+  });
+}
+
+function storageSetPromise(area, value) {
+  return new Promise(function(resolve) {
+    area.set(value, resolve);
+  });
+}
+
+function storageRemovePromise(area, keys) {
+  return new Promise(function(resolve) {
+    area.remove(keys, resolve);
+  });
+}
+
+function normalizeProviderEndpoint(endpoint) {
+  return String(endpoint || '').trim().replace(/\/+$/, '').toLowerCase();
+}
+
+function inferProviderFromConfig(endpoint, model) {
+  const endpointKey = normalizeProviderEndpoint(endpoint);
+  const modelKey = String(model || '').trim().toLowerCase();
+  const names = Object.keys(PROVIDER_DEFAULTS);
+  for (let i = 0; i < names.length; i++) {
+    const name = names[i];
+    if (name === 'custom') continue;
+    if (endpointKey && normalizeProviderEndpoint(PROVIDER_DEFAULTS[name].url) === endpointKey) return name;
+    if (modelKey && modelKey === String(PROVIDER_DEFAULTS[name].model || '').toLowerCase()) return name;
+  }
+  return '';
+}
+
+// Fill apiProviderConfigs from legacy sync keys without overwriting newer local data.
+// License key and activation state are intentionally left untouched.
+function preserveConfigOnUpdate() {
+  return Promise.all([
+    storageGetPromise(chrome.storage.sync, ['apiProvider', 'apiEndpoint', 'apiModel', 'apiKey']),
+    storageGetPromise(chrome.storage.local, ['apiProviderConfigs', 'apiKey', 'profile']),
+  ]).then(function(results) {
+    const syncData = results[0] || {};
+    const localData = results[1] || {};
+    const explicitProvider = PROVIDER_DEFAULTS[syncData.apiProvider] ? syncData.apiProvider : '';
+    const inferredProvider = inferProviderFromConfig(syncData.apiEndpoint, syncData.apiModel);
+    const activeProvider = explicitProvider || inferredProvider || 'deepseek';
+    const providerConfigs = localData.apiProviderConfigs && typeof localData.apiProviderConfigs === 'object'
+      ? localData.apiProviderConfigs
+      : {};
+    const activeCfg = Object.assign({}, providerConfigs[activeProvider] || {});
+    if (!activeCfg.apiEndpoint && syncData.apiEndpoint) activeCfg.apiEndpoint = String(syncData.apiEndpoint);
+    if (!activeCfg.apiModel && syncData.apiModel) activeCfg.apiModel = String(syncData.apiModel);
+    if (!activeCfg.apiKey && (localData.apiKey || syncData.apiKey)) activeCfg.apiKey = localData.apiKey || syncData.apiKey;
+    if (!providerConfigs[activeProvider]) {
+      const defaults = PROVIDER_DEFAULTS[activeProvider] || PROVIDER_DEFAULTS.deepseek;
+      if (!activeCfg.apiEndpoint && defaults.url) activeCfg.apiEndpoint = defaults.url;
+      if (!activeCfg.apiModel && defaults.model) activeCfg.apiModel = defaults.model;
+    }
+    providerConfigs[activeProvider] = activeCfg;
+    const writes = [
+      storageSetPromise(chrome.storage.local, {
+        apiProviderConfigs: providerConfigs,
+        apiKey: activeCfg.apiKey || localData.apiKey || '',
+      }),
+      storageSetPromise(chrome.storage.sync, {
+        apiProvider: activeProvider,
+        apiEndpoint: activeCfg.apiEndpoint || syncData.apiEndpoint || '',
+        apiModel: activeCfg.apiModel || syncData.apiModel || '',
+      }),
+    ];
+    if (syncData.apiKey) writes.push(storageRemovePromise(chrome.storage.sync, ['apiKey']));
+    return Promise.all(writes);
+  }).catch(function(err) {
+    console.warn('[AIFF] preserveConfigOnUpdate failed:', err);
+  });
+}
+
 function isPotentiallyInjectableUrl(url) {
   return /^(https?:|file:)/i.test(String(url || ''));
 }
@@ -67,11 +154,13 @@ function injectContentIntoExistingTabs() {
 
 migrateProfileToLocal();
 migrateApiKeyToLocal();
+preserveConfigOnUpdate();
 scheduleLicenseStatusRefresh();
 refreshLicenseStatus({ force: true }).catch(function() {});
 chrome.runtime.onStartup.addListener(() => {
   migrateProfileToLocal();
   migrateApiKeyToLocal();
+  preserveConfigOnUpdate();
   scheduleLicenseStatusRefresh();
   refreshLicenseStatus({ force: true }).catch(function() {});
 });
@@ -90,6 +179,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   scheduleLicenseStatusRefresh();
   refreshLicenseStatus({ force: true }).catch(function() {});
   injectContentIntoExistingTabs();
+  preserveConfigOnUpdate();
   if (details.reason === 'install') {
     chrome.contextMenus.create({
       id: 'openSettings',

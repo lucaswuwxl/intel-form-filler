@@ -208,6 +208,7 @@ function licenseSearchText(item) {
     item.timezone,
     item.ua,
     item.revoked_reason,
+    item.remark,
   ].map(function (v) { return String(v || '').toLowerCase(); }).join('\n');
 }
 
@@ -975,7 +976,7 @@ const PRIVACY_HTML = [
 
 const ADMIN_HTML = [
   '<!doctype html>',
-  '<!-- admin v2 2026-08-09 -->',
+  '<!-- admin v3 2026-08-17 -->',
   '<html lang="zh-CN">',
   '<head>',
   '<meta charset="utf-8">',
@@ -1028,6 +1029,7 @@ const ADMIN_HTML = [
   '<label>生成激活码</label>',
   '<div class="row">',
   '<input id="genEmail" placeholder="邮箱（可选）">',
+  '<input id="genRemark" placeholder="备注（可选）">',
   '<input id="genCount" placeholder="数量（1-50）" value="1" style="max-width:120px">',
   '<button class="primary" id="genBtn">生成</button>',
   '</div>',
@@ -1037,13 +1039,14 @@ const ADMIN_HTML = [
   '<div class="row">',
   '<input id="impKey" placeholder="激活码，如 AFF-XXXX-XXXX-XXXX" style="min-width:260px">',
   '<input id="impEmail" placeholder="邮箱（可选）">',
+  '<input id="impRemark" placeholder="备注（可选）">',
   '<button class="primary" id="impBtn">导入</button>',
   '</div>',
   '</div>',
   '<div class="card">',
   '<table>',
-  '<thead><tr><th>激活码</th><th>邮箱</th><th>状态</th><th>来源</th><th>设备</th><th>IP</th><th>激活时间</th><th>操作</th></tr></thead>',
-  '<tbody id="rows"><tr><td colspan="8" class="empty">先输入 Token 并点击加载激活码</td></tr></tbody>',
+  '<thead><tr><th>激活码</th><th>邮箱</th><th>状态</th><th>来源</th><th>备注</th><th>设备</th><th>IP</th><th>激活时间</th><th>操作</th></tr></thead>',
+  '<tbody id="rows"><tr><td colspan="9" class="empty">先输入 Token 并点击加载激活码</td></tr></tbody>',
   '</table>',
   '</div>',
   '</div>',
@@ -1060,12 +1063,13 @@ const ADMIN_HTML = [
   '    var data = await adminFetch("/api/admin/keys" + (keyword ? "?q=" + encodeURIComponent(keyword) : ""));',
   '    var rows = document.getElementById("rows");',
   '    rows.innerHTML = "";',
-  '    if (!data.keys.length) { rows.innerHTML = \'<tr><td colspan="8" class="empty">暂无激活码</td></tr>\'; }',
+  '    if (!data.keys.length) { rows.innerHTML = \'<tr><td colspan="9" class="empty">暂无激活码</td></tr>\'; }',
   '    data.keys.forEach(function (item) {',
   '      var badge = item.revoked ? \'<span class="badge used">已失效</span>\' : (item.status === "expired" ? \'<span class="badge used">已过期</span>\' : (item.activated ? \'<span class="badge used">已使用</span>\' : \'<span class="badge unused">未使用</span>\'));',
   '      var tr = document.createElement("tr");',
   '      var revokeBtn = item.revoked ? \'<button data-key="\' + esc(item.key) + \'" data-act="restore">恢复</button>\' : \'<button class="danger" data-key="\' + esc(item.key) + \'" data-act="revoke">失效</button>\';',
-  '      tr.innerHTML = \'<td class="mono">\' + esc(item.key) + \'</td><td>\' + esc(item.email || "-") + \'</td><td>\' + badge + \'</td><td>\' + esc(item.source || "-") + \'</td><td>\' + esc(item.device_id || "-") + \'</td><td>\' + esc(item.ip || "-") + \'</td><td>\' + fmt(item.activated_at) + \'</td>\' + \'<td>\' + revokeBtn + \' <button class="danger" data-key="\' + esc(item.key) + \'" data-act="reset">重置</button> <button class="danger" data-key="\' + esc(item.key) + \'" data-act="delete">删除</button></td>\';',
+  '      var remarkCell = \'<td><div style="display:flex;gap:6px;align-items:center"><input class="remark-input" data-key="\' + esc(item.key) + \'" value="\' + esc(item.remark || "") + \'" maxlength="200" placeholder="备注" style="min-width:110px;flex:1"><button data-key="\' + esc(item.key) + \'" data-act="remark">保存</button></div></td>\';',
+  '      tr.innerHTML = \'<td class="mono">\' + esc(item.key) + \'</td><td>\' + esc(item.email || "-") + \'</td><td>\' + badge + \'</td><td>\' + esc(item.source || "-") + \'</td>\' + remarkCell + \'<td>\' + esc(item.device_id || "-") + \'</td><td>\' + esc(item.ip || "-") + \'</td><td>\' + fmt(item.activated_at) + \'</td>\' + \'<td>\' + revokeBtn + \' <button class="danger" data-key="\' + esc(item.key) + \'" data-act="reset">重置</button> <button class="danger" data-key="\' + esc(item.key) + \'" data-act="delete">删除</button></td>\';',
   '      rows.appendChild(tr);',
   '    });',
   '    msg.textContent = keyword ? ("匹配 " + data.count + " 个激活码") : ("共 " + data.count + " 个激活码");',
@@ -1079,7 +1083,7 @@ const ADMIN_HTML = [
   'document.getElementById("genBtn").addEventListener("click", async function () {',
   '  var msg = document.getElementById("msg");',
   '  try {',
-  '    var data = await adminFetch("/api/admin/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: document.getElementById("genEmail").value.trim(), count: Number(document.getElementById("genCount").value) || 1 }) });',
+  '    var data = await adminFetch("/api/admin/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: document.getElementById("genEmail").value.trim(), remark: document.getElementById("genRemark").value.trim(), count: Number(document.getElementById("genCount").value) || 1 }) });',
   '    msg.textContent = "已生成 " + data.keys.length + " 个激活码：" + data.keys.join(", ");',
   '    msg.className = "msg ok";',
   '    loadKeys();',
@@ -1088,7 +1092,7 @@ const ADMIN_HTML = [
   'document.getElementById("impBtn").addEventListener("click", async function () {',
   '  var msg = document.getElementById("msg");',
   '  try {',
-  '    await adminFetch("/api/admin/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ license_key: document.getElementById("impKey").value.trim(), email: document.getElementById("impEmail").value.trim() }) });',
+  '    await adminFetch("/api/admin/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ license_key: document.getElementById("impKey").value.trim(), email: document.getElementById("impEmail").value.trim(), remark: document.getElementById("impRemark").value.trim() }) });',
   '    msg.textContent = "导入成功";',
   '    msg.className = "msg ok";',
   '    loadKeys();',
@@ -1105,12 +1109,23 @@ const ADMIN_HTML = [
   '    if (act === "reset") await adminFetch("/api/admin/keys/" + encodeURIComponent(key) + "/reset", { method: "POST" });',
   '    if (act === "revoke") await adminFetch("/api/admin/keys/" + encodeURIComponent(key) + "/revoke", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "admin" }) });',
   '    if (act === "restore") await adminFetch("/api/admin/keys/" + encodeURIComponent(key) + "/restore", { method: "POST" });',
+  '    if (act === "remark") {',
+  '      var input = btn.closest("td").querySelector("input.remark-input");',
+  '      await adminFetch("/api/admin/keys/" + encodeURIComponent(key) + "/remark", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remark: input ? input.value.trim() : "" }) });',
+  '    }',
   '    if (act === "delete") await adminFetch("/api/admin/keys/" + encodeURIComponent(key), { method: "DELETE" });',
   '    msg.textContent = "操作成功";',
   '    msg.className = "msg ok";',
   '    loadKeys();',
   '  } catch (err) { msg.textContent = err.message; msg.className = "msg err"; }',
   '});',
+  '  document.getElementById("rows").addEventListener("keydown", function (e) {',
+  '    if (e.key === "Enter" && e.target && e.target.classList && e.target.classList.contains("remark-input")) {',
+  '      e.preventDefault();',
+  '      var saveBtn = e.target.closest("td") && e.target.closest("td").querySelector("button[data-act=\'remark\']");',
+  '      if (saveBtn) saveBtn.click();',
+  '    }',
+  '  });',
   '</script>',
   '</body>',
   '</html>'
@@ -1371,7 +1386,7 @@ async function handle(event, headers, method, path, query, bodyText) {
         break;
       }
       try {
-        await dbAdd('licenses', key, { email: payload.email || '', imported_at: Date.now(), source: 'admin_generate' });
+        await dbAdd('licenses', key, { email: payload.email || '', remark: String(payload.remark || '').trim().slice(0, 200), imported_at: Date.now(), source: 'admin_generate' });
         keys.push(key);
       } catch (e) {
         // duplicate key, skip
@@ -1387,7 +1402,7 @@ async function handle(event, headers, method, path, query, bodyText) {
     const existing = await dbGet('licenses', key);
     if (existing) return json({ ok: false, error: 'key_already_exists' }, 409);
     try {
-      await dbAdd('licenses', key, { email: payload.email || '', imported_at: Date.now() });
+      await dbAdd('licenses', key, { email: payload.email || '', remark: String(payload.remark || '').trim().slice(0, 200), imported_at: Date.now() });
     } catch (e) {
       return json({ ok: false, error: 'key_already_exists' }, 409);
     }
@@ -1404,6 +1419,7 @@ async function handle(event, headers, method, path, query, bodyText) {
       const item = {
         key: key,
         email: doc.email || '',
+        remark: doc.remark || '',
         imported_at: doc.imported_at || null,
         activated: doc.activated === true || Number(doc.activated_at) > 0,
         activated_at: doc.activated_at || null,
@@ -1439,6 +1455,14 @@ async function handle(event, headers, method, path, query, bodyText) {
     const rest = decodeURIComponent(path.slice('/api/admin/keys/'.length)).split('/');
     const key = (rest[0] || '').toUpperCase();
     const action = rest[1];
+    if (action === 'remark') {
+      const doc = await dbGet('licenses', key);
+      if (!doc) return json({ ok: false, error: 'key_not_found' }, 404);
+      const payload = parseBody();
+      doc.remark = String((payload && payload.remark) || '').trim().slice(0, 200);
+      await dbSet('licenses', key, doc);
+      return json({ ok: true });
+    }
     if (action === 'reset') {
       const doc = await dbGet('licenses', key);
       if (!doc) return json({ ok: false, error: 'key_not_found' }, 404);
