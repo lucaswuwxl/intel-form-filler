@@ -9,6 +9,7 @@
 - **智能字段识别** — AI 自动匹配表单字段与你的个人信息
 - **预览与标注** — 填充前预览，标注每个字段来源：`档案`（来自预设信息）或 `AI推荐`（智能生成）
 - **自定义字段** — 除预设的 8 个常用字段外，可动态添加任意键值对（GitHub、身份证号等）
+- **敏感字段本地直填** — 档案里的 token、密钥、API Key 等敏感词条只在本机匹配对应输入框后直接回填，值不会发送给 AI；预览中以掩码显示
 - **快捷键** — `Ctrl+Shift+X` 一键填充当前表单（可在 `chrome://extensions/shortcuts` 自定义）
 - **多模型兼容** — 支持所有 OpenAI 兼容 API
 - **服务商配置记忆** — 切换 DeepSeek / OpenAI / 自定义 API 时分别保留 endpoint、模型和 Key 草稿，DeepSeek 默认模型为 `deepseek-v4-flash`
@@ -21,7 +22,7 @@
 ## 安装
 
 ### Chrome Web Store（推荐）
-> 即将上架
+> [在 Chrome Web Store 安装](https://chromewebstore.google.com/detail/icphdpdklolemhlljeemankinabcdpig)
 
 ### 开发者模式
 1. 下载或克隆本项目
@@ -173,6 +174,7 @@ ai-form-filler/
 
 - **不做分析追踪** — 不采集网页浏览记录或表单提交结果
 - **API Key 仅存本地** — `chrome.storage.local`，不会通过 Chrome 同步
+- **敏感字段不出本机** — token、密钥、API Key 等敏感词条值不发送给 AI 服务商，仅用于本地表单匹配回填
 - **自定义 API 模型请求直连** — 选择自定义 API 时，扩展后台直接请求你的模型端点，不经过 CloudBase 推荐代理
 - **CloudBase 处理授权与额度** — Pro 激活、用量状态、内置 provider 的 AI 推荐代理、自定义 API 的 Pro 权益校验会请求 CloudBase；客户端会在浏览器启动和约每 30 分钟校验激活码是否仍有效；自定义 API 权益确认在同一浏览器会话内缓存，权益接口不接收 API Key、表单字段或模型返回内容
 

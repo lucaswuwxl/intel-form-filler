@@ -2,18 +2,19 @@
 
 ## 已完成
 
-- [x] manifest.json 版本 1.2.9，与商店填写版本一致
+- [x] manifest.json 版本 1.3.0，与商店填写版本一致
 - [x] icons 16/48/128 已就绪
 - [x] 截图 5 张：store-assets/screenshots/screenshot-1-form-detection.png ~ screenshot-5-long-text.png
 - [x] 小图 440x280：store-assets/tile-440x280.png
 - [x] 大图 920x680：store-assets/large-920x680.png
-- [x] 隐私政策 URL：https://ai-form-filler-license.lucaswxl.workers.dev/privacy（已验证可访问）
+- [x] 隐私政策 URL：https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy（已验证可访问）
 - [x] 打包脚本：tools/package-extension.ps1
-- [x] 已生成 release/ai-form-filler-1.2.9.zip
+- [x] 已生成 release/ai-form-filler-1.3.0.zip
 - [x] zip 已检查，不含 worker/、cloudbase/、.env、wrangler.toml、store-assets/
 - [x] JS 语法检查通过（background/content/options/popup）
-- [x] 真实 Chromium 端到端测试 82/82 通过（表单、问卷、试卷识别与回填、密码预览、等待态、自定义 API 权益缓存、激活码失效降级、失效码免费 AI 额度可用、免费 AI 用量面板可见、随处问统一触发、Markdown 渲染、重答、预览最小化）
+- [x] 真实 Chromium 端到端测试 82/82 通过（表单、问卷、试卷识别与回填、密码预览、token/密钥本地直填、等待态、自定义 API 权益缓存、激活码失效降级、失效码免费 AI 额度可用、免费 AI 用量面板可见、随处问统一触发、Markdown 渲染、重答、预览最小化）
 - [x] 修复：暂停/启用开关、个人档案改存 local（长文本不再超 sync 8KB 配额）、激活失败不降级为本地通过
+- [x] 新增：token/密钥/API Key 等敏感档案字段本地直填，值不发送给 AI，预览掩码显示
 
 ## 商店填写文案
 
@@ -22,8 +23,8 @@
 - 详细描述：使用 store-description.md 的内容
 - 类别：效率工具
 - 语言：中文（简体）
-- 版本：1.2.9
-- 隐私政策 URL：https://ai-form-filler-license.lucaswxl.workers.dev/privacy
+- 版本：1.3.0
+- 隐私政策 URL：https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
 - 数据使用：如实填写——本扩展会处理用户数据（详见隐私政策），不要选择“不收集任何数据”
 
 ## 权限理由（审核表里照抄）
@@ -43,7 +44,7 @@
 
 1. 注册 Chrome Web Store 开发者账号：https://chrome.google.com/webstore/devconsole
    - 一次性 5 美元，需要真实姓名/地址，通常需要国际支付方式
-2. 上传 release/ai-form-filler-1.2.9.zip
+2. 上传 release/ai-form-filler-1.3.0.zip
 3. 按上方文案填写商店详情
 4. 提交审核
 

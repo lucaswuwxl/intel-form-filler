@@ -290,6 +290,8 @@ const PAGE12_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <input id="user" name="username" autocomplete="username">
   <label for="pass">Password</label>
   <input id="pass" name="password" type="password" autocomplete="current-password">
+  <label for="apiToken">API Token</label>
+  <input id="apiToken" name="apiToken" autocomplete="off">
   <label for="otp">Verification code</label>
   <input id="otp" name="otp" autocomplete="one-time-code">
 </form>
@@ -437,6 +439,9 @@ function parseSurveyQuestions(userMessage) {
           if (userMsg.includes('aff_admin_')) {
             throw new Error('admin token leaked to AI prompt');
           }
+          if (userMsg.includes('tok_local_9f3a')) {
+            throw new Error('sensitive token leaked to AI prompt');
+          }
           console.log('MOCK PROMPT KEYS:', /Field \d+:/.test(userMsg) ? 'has fields' : 'NO FIELDS');
           if (userMsg.includes('Selected text:')) {
             const askAnswer = userMsg.includes('Give two concise tips')
@@ -500,6 +505,7 @@ function parseSurveyQuestions(userMessage) {
             parseFields(userMsg).forEach(f => {
               if (f.label === 'Username') result[String(f.idx)] = 'lucas';
               else if (f.label === 'Password') result[String(f.idx)] = 'AI-generated-password';
+              else if (f.label === 'API Token') result[String(f.idx)] = 'AI-generated-token';
               else if (f.label === 'Verification code') result[String(f.idx)] = '123456';
               else result[String(f.idx)] = '';
             });
@@ -1034,7 +1040,7 @@ function parseSurveyQuestions(userMessage) {
           apiModel: 'compat-model',
           aiTotalUsage: 10,
         }, () => {
-          chrome.storage.local.set({ profile: { phone: '19900001111', loginPassword: 'S3cret!42', admin_token: 'aff_admin_should_not_leak' }, apiKey: 'sk-verify-mock' }, resolve);
+          chrome.storage.local.set({ profile: { phone: '19900001111', loginPassword: 'S3cret!42', admin_token: 'aff_admin_should_not_leak', apiToken: 'tok_local_9f3a' }, apiKey: 'sk-verify-mock' }, resolve);
         });
       });
     }, { compatBase: 'http://127.0.0.1:' + port + '/compat/v1' });
@@ -1121,8 +1127,8 @@ function parseSurveyQuestions(userMessage) {
       values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
     }));
     ok(
-      'password fields included but one-time codes excluded',
-      sensitivePreview.labels.join(',') === 'Username,Password' && sensitivePreview.values.join(',') === 'lucas,********',
+      'password/token fields included but one-time codes excluded',
+      sensitivePreview.labels.join(',') === 'Username,Password,API Token' && sensitivePreview.values.join(',') === 'lucas,********,********',
       JSON.stringify(sensitivePreview)
     );
     await page.click('.aff-reveal-btn');
@@ -1144,9 +1150,10 @@ function parseSurveyQuestions(userMessage) {
     const sensitiveFilled = await page.evaluate(() => ({
       username: document.querySelector('#user').value,
       password: document.querySelector('#pass').value,
+      apiToken: document.querySelector('#apiToken').value,
       otp: document.querySelector('#otp').value,
     }));
-    ok('password fields filled from profile while otp stays empty', sensitiveFilled.username === 'lucas' && sensitiveFilled.password === 'S3cret!42' && sensitiveFilled.otp === '', JSON.stringify(sensitiveFilled));
+    ok('password/token fields filled locally while otp stays empty', sensitiveFilled.username === 'lucas' && sensitiveFilled.password === 'S3cret!42' && sensitiveFilled.apiToken === 'tok_local_9f3a' && sensitiveFilled.otp === '', JSON.stringify(sensitiveFilled));
 
     await page.goto('http://127.0.0.1:' + port + '/dynamic');
     await page.waitForSelector('#dynForm', { timeout: 5000 });

@@ -170,6 +170,60 @@
     return result;
   }
 
+  function getSensitiveProfileValues(profile) {
+    return Object.keys(profile || {}).filter(isSensitiveProfileKey).map(function(k) {
+      var v = profile[k];
+      return v === undefined || v === null ? '' : String(v);
+    }).filter(function(v) { return v.length > 0; });
+  }
+
+  function isSensitiveFieldDescriptor(field) {
+    if (!field) return false;
+    var hint = fieldDescriptorHint(field);
+    var raw = String(hint || '').toLowerCase();
+    if (/令牌|密钥|私钥|许可证|激活码|管理员/.test(raw)) return true;
+    var norm = normalizeFieldKey(hint);
+    return /token|secret|apikey|authorization|bearer|license|licence|privatekey|accesskey|admintoken|adminkey/.test(norm);
+  }
+
+  function getSensitiveValueForField(field, profile) {
+    var entries = Object.keys(profile || {}).filter(isSensitiveProfileKey).map(function(k) {
+      return { key: k, normKey: normalizeFieldKey(k), value: profile[k] };
+    }).filter(function(e) {
+      return e.value !== undefined && e.value !== null && String(e.value).length > 0;
+    });
+    if (!entries.length) return '';
+    var fieldHint = normalizeFieldKey(fieldDescriptorHint(field));
+    if (!fieldHint) return '';
+    var matched = entries.find(function(e) {
+      return e.normKey && (fieldHint.indexOf(e.normKey) !== -1 || e.normKey.indexOf(fieldHint) !== -1);
+    });
+    return matched ? String(matched.value) : '';
+  }
+
+  function filterSensitiveResults(fields, result, profile) {
+    var sensitiveValues = getSensitiveProfileValues(profile);
+    Object.keys(result || {}).forEach(function(k) {
+      var field = findFieldByKey(fields, k);
+      if (!isSensitiveFieldDescriptor(field)) return;
+      var value = result[k];
+      var valueStr = value === undefined || value === null ? '' : String(value);
+      if (!sensitiveValues.some(function(sv) { return sv === valueStr; })) {
+        delete result[k];
+      }
+    });
+    return result;
+  }
+
+  function mergeSensitiveProfileResults(fields, result, profile) {
+    fields.forEach(function(field, i) {
+      if (!isSensitiveFieldDescriptor(field)) return;
+      var value = getSensitiveValueForField(field, profile);
+      if (value) result[String(i)] = value;
+    });
+    return result;
+  }
+
   function isVisibleControl(el) {
     if (!el || el.disabled || el.readOnly || isSensitiveField(el)) return false;
     const rect = el.getBoundingClientRect();
@@ -790,6 +844,8 @@ function triggerGlow(form) {
       const result = normalizeResultKeys(fields, rawResult);
       filterPasswordResults(fields, result, profile);
       mergePasswordProfileResults(fields, result, profile);
+      filterSensitiveResults(fields, result, profile);
+      mergeSensitiveProfileResults(fields, result, profile);
       if (!result || Object.keys(result).length === 0) {
         showToast('AI 未返回有效结果，请重试', true);
         return;
@@ -1219,7 +1275,7 @@ function triggerGlow(form) {
         }
         if (!el && field.index < inputArr.length) el = inputArr[field.index];
       }
-      console.log('[AIFF] filling field', idx, 'name:', field.name, 'value:', isPasswordFieldDescriptor(field) ? '********' : (typeof value === 'string' ? value.slice(0,50) : String(value).slice(0,50)));
+      console.log('[AIFF] filling field', idx, 'name:', field.name, 'value:', (isPasswordFieldDescriptor(field) || isSensitiveFieldDescriptor(field)) ? '********' : (typeof value === 'string' ? value.slice(0,50) : String(value).slice(0,50)));
       if (!el) continue;
       if (el.tagName === 'SELECT') {
         if (el.multiple) {
@@ -1421,11 +1477,12 @@ function triggerGlow(form) {
         var val = result[idxStr];
         if (!val) continue;
         var isPasswordPreview = isPasswordFieldDescriptor(field);
-        var displayVal = isPasswordPreview ? '********' : val;
-        var valueClass = 'aff-preview-value' + (isPasswordPreview ? ' aff-password-value' : '');
-        var valueAttr = isPasswordPreview ? ' data-idx="' + escapeHtml(idxStr) + '" data-hidden="true"' : '';
-        var copyButton = isPasswordPreview ? '' : '<button class="aff-copy-btn" data-val="' + escapeHtml(val) + '" title="复制">&#9112;</button>';
-        var revealButton = isPasswordPreview ? '<button class="aff-reveal-btn" data-idx="' + escapeHtml(idxStr) + '" aria-pressed="false" title="显示密码明文">显示</button>' : '';
+        var isSensitivePreview = isPasswordPreview || isSensitiveFieldDescriptor(field);
+        var displayVal = isSensitivePreview ? '********' : val;
+        var valueClass = 'aff-preview-value' + (isSensitivePreview ? ' aff-sensitive-value' : '');
+        var valueAttr = isSensitivePreview ? ' data-idx="' + escapeHtml(idxStr) + '" data-hidden="true"' : '';
+        var copyButton = isSensitivePreview ? '' : '<button class="aff-copy-btn" data-val="' + escapeHtml(val) + '" title="复制">&#9112;</button>';
+        var revealButton = isSensitivePreview ? '<button class="aff-reveal-btn" data-idx="' + escapeHtml(idxStr) + '" aria-pressed="false" title="' + (isPasswordPreview ? '显示密码明文' : '显示敏感字段明文') + '">显示</button>' : '';
         itemsHtml += '<div class="aff-preview-item">' +
           '<input type="checkbox" class="aff-preview-check" data-idx="' + idxStr + '" checked>' +
           '<span class="aff-preview-label">' + escapeHtml(label) + '</span>' +
@@ -1472,18 +1529,22 @@ function triggerGlow(form) {
           var row = revealBtn.closest('.aff-preview-item');
           var valueEl = row ? row.querySelector('.aff-preview-value') : null;
           if (!valueEl) return;
+          var revealField = findFieldByKey(fields, idx);
+          var isPwdReveal = revealField && isPasswordFieldDescriptor(revealField);
+          var showTitle = isPwdReveal ? '显示密码明文' : '显示敏感字段明文';
+          var hideTitle = isPwdReveal ? '隐藏密码明文' : '隐藏敏感字段明文';
           var isShown = revealBtn.getAttribute('aria-pressed') === 'true';
           if (isShown) {
             valueEl.textContent = '********';
             valueEl.setAttribute('data-hidden', 'true');
             revealBtn.setAttribute('aria-pressed', 'false');
-            revealBtn.setAttribute('title', '显示密码明文');
+            revealBtn.setAttribute('title', showTitle);
             revealBtn.textContent = '显示';
           } else {
             valueEl.textContent = result[idx] || '';
             valueEl.setAttribute('data-hidden', 'false');
             revealBtn.setAttribute('aria-pressed', 'true');
-            revealBtn.setAttribute('title', '隐藏密码明文');
+            revealBtn.setAttribute('title', hideTitle);
             revealBtn.textContent = '隐藏';
           }
         });
@@ -1598,6 +1659,7 @@ function triggerGlow(form) {
       if (profileVals.some(function(pv) { return pv === val; })) return;
       // Find field by index or name
       var field = fields ? (fields[k] || fields.find(function(f) { return f.name === k; })) : null;
+      if (field && isSensitiveFieldDescriptor(field)) return;
       var key = field ? (field.label || field.name) : null;
       if (!key || key.indexOf('field_') === 0 || key.indexOf('custom_') === 0) return;
       if (!profile[key]) {

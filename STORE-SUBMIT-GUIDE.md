@@ -4,7 +4,7 @@
 
 ## 1. 上传包（Package）
 
-文件：`release/ai-form-filler-1.2.9.zip`
+文件：`release/ai-form-filler-1.3.0.zip`
 
 已确认包内只含运行时文件：`manifest.json`、`background.js`、`content.js`、`content.css`、`options/`、`popup/`、`icons/`。
 
@@ -56,7 +56,7 @@ AI Form Filler - 智能填表助手
 - 随处问仅发送用户主动选中的文字到配置的 AI 服务商，不经过许可证后端
 - AI 推荐经许可证后端校验后转发，不存储表单内容
 - Pro 激活记录激活码、设备标识、IP 与 Chrome 账号信息，用于防滥用与售后；扩展会在启动和约每 30 分钟通过 CloudBase 轻量接口校验激活码是否仍有效
-- 完整隐私政策见 https://ai-form-filler-license.lucaswxl.workers.dev/privacy
+- 完整隐私政策见 https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
 ```
 
 ### 单一用途说明 Single purpose
@@ -78,7 +78,7 @@ AI Form Filler - 智能填表助手
 ### 隐私政策 URL
 
 ```
-https://ai-form-filler-license.lucaswxl.workers.dev/privacy
+https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
 ```
 
 ### 数据使用声明
@@ -149,7 +149,7 @@ https://ai-form-filler-license.lucaswxl.workers.dev/privacy
 | 网站内容 | 是 | 用户触发填充时读取当前页面的表单字段（标签、类型、placeholder、选项）并发送到其配置的 AI 服务商用于匹配填充；不读取或上传页面中的其他内容。 |
 ## 7. 提交顺序
 
-1. Package：上传 `release/ai-form-filler-1.2.9.zip`。
+1. Package：上传 `release/ai-form-filler-1.3.0.zip`。
 2. Store listing：按第 2 节填写名称、简介、详细描述、类别、语言，并填写单一用途说明。
 3. Privacy practices：填写隐私政策 URL、数据使用问卷和权限理由（第 3、4 节）。
 4. Visual assets：上传图标、宣传图与截图（第 5、6 节）。
@@ -165,7 +165,7 @@ https://ai-form-filler-license.lucaswxl.workers.dev/privacy
    - **Verify your email（验证邮箱）**：填写 `lucaswxl@outlook.com` 并完成验证，这个邮箱会显示在扩展的联系信息中。
    - **Physical address（实体地址）**：由于扩展提供 Pro 付费功能，商店要求填写实体地址；按真实地址填写即可。
 4. 保存后回到隐私权页面，把隐私政策 URL 填为：
-   `https://ai-form-filler-license.lucaswxl.workers.dev/privacy`
+   `https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy`
 
 > 注意：Chrome Web Store 的隐私政策 URL 使用 Workers 静态页面，业务后端仍使用 CloudBase。
 

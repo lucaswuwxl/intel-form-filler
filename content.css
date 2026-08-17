@@ -227,7 +227,7 @@
 .aff-preview-check{width:14px;height:14px;accent-color:#5a5aff;cursor:pointer;margin:0}
 .aff-preview-item .aff-preview-label{color:#888;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:normal}
 .aff-preview-item .aff-preview-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c0c0c0;font-weight:normal;cursor:pointer}
-.aff-preview-item .aff-password-value{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;letter-spacing:0}
+.aff-preview-item .aff-password-value,.aff-preview-item .aff-sensitive-value{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;letter-spacing:0}
 .aff-preview-actions {
   display: flex;
   gap: 10px;

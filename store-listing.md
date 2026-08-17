@@ -17,6 +17,7 @@ AI Form Filler 是一款智能浏览器扩展，能够自动识别任意网页�
 - 预览最小化：预览可最小化为右下角浮条，便于在页面间复制粘贴
 - 自定义档案：支持添加任意自定义字段
 - 框架兼容：使用原生 DOM API，支持 React / Vue / Angular 等前端框架
+- 敏感字段本地直填：token/密钥/API Key 从档案本地匹配回填，值不发送给 AI，预览掩码显示
 - 多 API 兼容：可选择内置服务商，也可填写自定义模型服务地址
 - 快捷键：Ctrl+Shift+X 一键填充当前表单
 - 免费额度：AI 推荐共 10 次（终身）；Pro 解锁无限 AI 推荐、无限自定义字段与学习模式
@@ -42,11 +43,12 @@ AI Form Filler 是一款智能浏览器扩展，能够自动识别任意网页�
 ## 隐私说明
 
 - API Key 和个人信息仅存储在你的浏览器本地
+- token/密钥/API Key 等敏感字段值仅用于本地匹配回填，不发送给 AI 服务商
 - 基础填充请求直接发送到你配置的 AI 服务商
 - 随处问仅发送用户主动选中的文字到配置的 AI 服务商
 - AI 推荐会经作者 许可证后端服务 做额度与授权校验后转发，不存储表单内容
 - Pro 激活会记录激活码、设备标识、IP 与 Chrome 账号信息，用于防滥用与售后；扩展会在启动和约每 30 分钟通过 CloudBase 轻量接口校验激活码是否仍有效
-- 完整隐私政策：https://ai-form-filler-license.lucaswxl.workers.dev/privacy
+- 完整隐私政策：https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
 
 ## 版本
 
