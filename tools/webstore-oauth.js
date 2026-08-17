@@ -6,6 +6,8 @@
  *
  * 用法：
  *   node tools/webstore-oauth.js --client-id <CLIENT_ID> --client-secret <CLIENT_SECRET> [--port 8080]
+ *   node tools/webstore-oauth.js --client-id <CLIENT_ID> --client-secret <CLIENT_SECRET> --print-url
+ *   node tools/webstore-oauth.js --client-id <CLIENT_ID> --client-secret <CLIENT_SECRET> --code <授权码或完整回调URL>
  *
  * 前提：
  *   - Google Cloud 项目已开启 Chrome Web Store API
@@ -68,6 +70,43 @@ function requestJson(method, url, headers, body) {
   });
 }
 
+function extractCode(value) {
+  if (!value) return '';
+  const trimmed = value.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      return new URL(trimmed).searchParams.get('code') || '';
+    } catch (e) { return ''; }
+  }
+  return trimmed;
+}
+
+function printTokens(clientId, clientSecret, tokenResp) {
+  console.log('');
+  console.log('请保存以下环境变量：');
+  console.log('');
+  console.log('WEBSTORE_CLIENT_ID=' + clientId);
+  console.log('WEBSTORE_CLIENT_SECRET=' + clientSecret);
+  console.log('WEBSTORE_REFRESH_TOKEN=' + tokenResp.refresh_token);
+  console.log('');
+  console.log('当前 access token（有效期约 1 小时，脚本会自动刷新，通常不需要保存）：');
+  console.log('WEBSTORE_ACCESS_TOKEN=' + tokenResp.access_token);
+}
+
+async function exchangeCode(clientId, clientSecret, redirectUri, code) {
+  const resp = await requestJson('POST', TOKEN_URL, { 'Content-Type': 'application/json' }, JSON.stringify({
+    client_id: clientId,
+    client_secret: clientSecret,
+    code: code,
+    grant_type: 'authorization_code',
+    redirect_uri: redirectUri,
+  }));
+  if (!resp.json || !resp.json.refresh_token) {
+    throw new Error('换取 token 失败（HTTP ' + resp.status + '）: ' + resp.text.slice(0, 500));
+  }
+  return resp.json;
+}
+
 (async function main() {
   const args = parseArgs(process.argv.slice(2));
   const clientId = args.clientId || process.env.WEBSTORE_CLIENT_ID;
@@ -93,6 +132,27 @@ function requestJson(method, url, headers, body) {
   console.log(authUrl);
   console.log('');
 
+  if (args.printUrl) {
+    console.log('已生成授权地址（未启动本地服务）。请将授权后浏览器跳转到的完整 URL 复制回来，再配合 --code 使用。');
+    return;
+  }
+
+  if (args.code) {
+    const code = extractCode(args.code);
+    if (!code) {
+      console.error('--code 中未找到授权码，请粘贴浏览器跳转后的完整 URL 或 ?code=... 的值');
+      process.exit(1);
+    }
+    try {
+      const tokenResp = await exchangeCode(clientId, clientSecret, redirectUri, code);
+      printTokens(clientId, clientSecret, tokenResp);
+    } catch (err) {
+      console.error(err && err.message ? err.message : err);
+      process.exit(1);
+    }
+    return;
+  }
+
   const server = http.createServer(function(req, res) {
     const parsed = new URL(req.url, 'http://localhost');
     if (parsed.pathname !== '/oauth') {
@@ -114,26 +174,13 @@ function requestJson(method, url, headers, body) {
     res.end('<h3>授权成功，请关闭本窗口。</h3>');
     server.close();
     (async function() {
-      const resp = await requestJson('POST', TOKEN_URL, { 'Content-Type': 'application/json' }, JSON.stringify({
-        client_id: clientId,
-        client_secret: clientSecret,
-        code: code,
-        grant_type: 'authorization_code',
-        redirect_uri: redirectUri,
-      }));
-      if (!resp.json || !resp.json.refresh_token) {
-        console.error('换取 token 失败（HTTP ' + resp.status + '）: ' + resp.text.slice(0, 500));
+      try {
+        const tokenResp = await exchangeCode(clientId, clientSecret, redirectUri, code);
+        printTokens(clientId, clientSecret, tokenResp);
+      } catch (err) {
+        console.error(err && err.message ? err.message : err);
         process.exit(1);
       }
-      console.log('');
-      console.log('请保存以下环境变量：');
-      console.log('');
-      console.log('WEBSTORE_CLIENT_ID=' + clientId);
-      console.log('WEBSTORE_CLIENT_SECRET=' + clientSecret);
-      console.log('WEBSTORE_REFRESH_TOKEN=' + resp.json.refresh_token);
-      console.log('');
-      console.log('当前 access token（有效期约 1 小时，脚本会自动刷新，通常不需要保存）：');
-      console.log('WEBSTORE_ACCESS_TOKEN=' + resp.json.access_token);
       process.exit(0);
     })().catch(function(err) {
       console.error('换取 token 失败: ' + (err && err.message ? err.message : err));

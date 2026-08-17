@@ -47,6 +47,8 @@
 
 ### 5. 运行授权工具获取 refresh token
 
+方式 A：自动回调（端口 8080 可用时）
+
 ```powershell
 cd C:\Users\lucas\Documents\创业idea\ai-form-filler
 node tools/webstore-oauth.js --client-id <CLIENT_ID> --client-secret <CLIENT_SECRET>
@@ -54,12 +56,25 @@ node tools/webstore-oauth.js --client-id <CLIENT_ID> --client-secret <CLIENT_SEC
 
 - 脚本会在本地 `8080` 端口起临时服务
 - 浏览器打开输出的链接，用 **Chrome Web Store 开发者账号** 授权
-- 授权成功后终端会输出：
-  - `WEBSTORE_CLIENT_ID`
-  - `WEBSTORE_CLIENT_SECRET`
-  - `WEBSTORE_REFRESH_TOKEN`
+- 授权成功后终端会输出 `WEBSTORE_CLIENT_ID` / `WEBSTORE_CLIENT_SECRET` / `WEBSTORE_REFRESH_TOKEN`
 
-把这三个值保存好，之后不需要再跑授权。
+方式 B：手动粘贴授权码（端口 8080 被占用时推荐）
+
+```powershell
+node tools/webstore-oauth.js --client-id <CLIENT_ID> --client-secret <CLIENT_SECRET> --print-url
+```
+
+1. 打开输出的授权地址并完成授权
+2. 浏览器跳转后地址栏会显示 `http://localhost:8080/oauth?code=...`，复制完整 URL
+3. 执行：
+
+```powershell
+node tools/webstore-oauth.js --client-id <CLIENT_ID> --client-secret <CLIENT_SECRET> --code "<粘贴完整URL>"
+```
+
+4. 终端输出 `WEBSTORE_CLIENT_ID` / `WEBSTORE_CLIENT_SECRET` / `WEBSTORE_REFRESH_TOKEN`，保存好即可
+
+把三个值保存好，之后不需要再跑授权。
 
 ## 一键上传并发布
 
@@ -103,6 +118,7 @@ node tools/publish-webstore.js --zip release/ai-form-filler-1.3.0.zip --item-id 
 ## 注意事项
 
 - 需要能**直连 Google API** 的网络。当前机器如果有 `HTTP_PROXY=http://127.0.0.1:9` 等失效代理变量，需要先修复代理或取消代理后再执行。
+- 授权时如果本机 `8080` 端口被占用（例如被 AgentService 占用），脚本无法启动本地回调服务，改用方式 B（`--print-url` + `--code`）即可，无需杀进程。
 - 脚本只负责上传 / 发布，商店审核、隐私声明、商品详情仍需在后台维护。
 - 发布后建议去管理后台确认 `发布状态`，如被拒审会给出原因。
 
