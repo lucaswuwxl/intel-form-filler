@@ -9,3 +9,5 @@ bug_fix*.py
 node_modules/
 **/.cache/
 release/
+*webstore-service-account*.json
+*service-account-key*.json

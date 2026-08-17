@@ -76,6 +76,23 @@ node tools/webstore-oauth.js --client-id <CLIENT_ID> --client-secret <CLIENT_SEC
 
 把三个值保存好，之后不需要再跑授权。
 
+## 备选方案：服务账号（无需授权页）
+
+如果 OAuth 同意屏幕的“测试用户”一直搞不定，可以用服务账号代替，完全跳过浏览器授权：
+
+1. 打开 Google Cloud 项目 `perfect-reducer-505806-i7`，进入 `IAM 和管理 → 服务账号 → 创建服务账号`
+2. 名称填 `webstore-publisher`，创建后进入该账号 → `密钥 → 添加密钥 → 新建密钥 → JSON`
+3. 下载的 JSON 保存到本地，例如 `C:\Users\lucas\Documents\创业idea\ai-form-filler\tools\webstore-service-account.json`（已加入 .gitignore，不会被提交）
+4. 打开 Chrome Web Store 开发者后台，进入该扩展的开发者管理，把服务账号邮箱 `webstore-publisher@perfect-reducer-505806-i7.iam.gserviceaccount.com` 添加为开发者/编辑者
+5. 发布时设置环境变量并运行：
+
+```powershell
+$env:GOOGLE_APPLICATION_CREDENTIALS = "C:\Users\lucas\Documents\创业idea\ai-form-filler\tools\webstore-service-account.json"
+node tools/publish-webstore.js --zip release/ai-form-filler-1.3.0.zip --item-id icphdpdklolemhlljeemankinabcdpig
+```
+
+服务账号走 JWT 自动换取 access token，不需要 refresh token；前提是服务账号邮箱具有该扩展的发布权限。
+
 ## 一键上传并发布
 
 ```powershell
