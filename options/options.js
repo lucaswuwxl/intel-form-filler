@@ -20,6 +20,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const addBtn = document.getElementById('addCustomBtn');
   const customContainer = document.getElementById('customFields');
   const FREE_CUSTOM_FIELD_LIMIT = 5;
+  const MAX_CUSTOM_FIELD_LIMIT = 100;
   let isPro = false;
 
   const PROVIDERS = {
@@ -193,7 +194,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (el) el.value = profile[defaults[fid]] || '';
       });
       var customKeys = Object.keys(profile).filter(function(k) { return !defaultKeys.includes(k); });
-      if (!isPro && customKeys.length > FREE_CUSTOM_FIELD_LIMIT) customKeys = customKeys.slice(0, FREE_CUSTOM_FIELD_LIMIT);
+      customKeys = customKeys.slice(0, getCustomFieldLimit());
       customKeys.forEach(function(key) { addCustomRow(key, profile[key]); });
       updateCustomQuotaUI();
     });
@@ -218,20 +219,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function updateCustomQuotaUI() {
     const count = customContainer.querySelectorAll('.custom-row').length;
+    const limit = getCustomFieldLimit();
     const quotaEl = document.getElementById('customQuotaText');
     if (isPro) {
-      if (quotaEl) quotaEl.textContent = count + ' 个（Pro 无限）';
-      addBtn.disabled = false;
+      if (quotaEl) quotaEl.textContent = count + ' / ' + limit + '（Pro）';
     } else {
-      if (quotaEl) quotaEl.textContent = count + ' / ' + FREE_CUSTOM_FIELD_LIMIT + '（免费版）';
-      addBtn.disabled = count >= FREE_CUSTOM_FIELD_LIMIT;
+      if (quotaEl) quotaEl.textContent = count + ' / ' + limit + '（免费版）';
     }
+    addBtn.disabled = count >= limit;
+  }
+
+  function getCustomFieldLimit() {
+    return isPro ? MAX_CUSTOM_FIELD_LIMIT : FREE_CUSTOM_FIELD_LIMIT;
   }
 
   addBtn.addEventListener('click', () => {
-    if (!isPro && customContainer.querySelectorAll('.custom-row').length >= FREE_CUSTOM_FIELD_LIMIT) {
+    const limit = getCustomFieldLimit();
+    if (customContainer.querySelectorAll('.custom-row').length >= limit) {
       const msg = document.getElementById('customQuotaText');
-      if (msg) msg.textContent = '免费版最多 ' + FREE_CUSTOM_FIELD_LIMIT + ' 个自定义字段，升级 Pro 解锁无限';
+      if (msg) msg.textContent = isPro
+        ? '自定义字段最多 ' + MAX_CUSTOM_FIELD_LIMIT + ' 个，避免 AI 消耗过量'
+        : '免费版最多 ' + FREE_CUSTOM_FIELD_LIMIT + ' 个自定义字段，升级 Pro 可用 ' + MAX_CUSTOM_FIELD_LIMIT + ' 个';
       return;
     }
     addCustomRow();
@@ -492,11 +500,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (val) profile[defaults[fid]] = val;
     });
     const customFields = getCustomFields();
-    if (!isPro) {
-      const keys = Object.keys(customFields);
-      if (keys.length > FREE_CUSTOM_FIELD_LIMIT) {
-        keys.slice(FREE_CUSTOM_FIELD_LIMIT).forEach(function(k) { delete customFields[k]; });
-      }
+    const customLimit = getCustomFieldLimit();
+    const keys = Object.keys(customFields);
+    if (keys.length > customLimit) {
+      keys.slice(customLimit).forEach(function(k) { delete customFields[k]; });
     }
     Object.assign(profile, customFields);
     const normalizedEndpoint = normalizeChatCompletionsEndpoint(ae.value);

@@ -34,6 +34,12 @@ footer{text-align:center;font-size:11px;color:#444;line-height:1.8}
 .section-divider span{font-size:12px;color:#999}
 .btn-add{padding:5px 12px;background:#2a3a2e;border:1px solid #3a5a3e;color:#7cdf8c;font-size:12px}
 .btn-add:hover{background:#3a5a3e}
+#customFields{max-height:min(52vh,420px);overflow-y:auto;padding-right:4px;scrollbar-color:#3a3a5e #12121e;scrollbar-width:thin}
+#customFields:not(:empty){padding:8px;border:1px solid #24243a;border-radius:8px;background:#151526}
+#customFields:not(:empty) .custom-row:last-child{margin-bottom:0}
+#customFields::-webkit-scrollbar{width:8px}
+#customFields::-webkit-scrollbar-track{background:#12121e;border-radius:8px}
+#customFields::-webkit-scrollbar-thumb{background:#3a3a5e;border-radius:8px}
 .custom-row{display:flex;gap:6px;margin-bottom:8px;align-items:center}
 .custom-key{flex:0 0 130px;padding:7px 9px;background:#0e0e1a;border:1px solid #2a2a3e;border-radius:6px;color:#c0c0ff;font-size:12px;font-family:inherit;outline:none}
 .custom-key:focus{border-color:#5a5aff}

@@ -19,11 +19,14 @@
   let fillLoadingOverlay = null;
   let activePreviewCleanup = null;
   const FREE_AI_TOTAL_LIMIT = 10;
+  const CUSTOM_PROFILE_FIELD_LIMIT = 100;
+  const DEFAULT_PROFILE_KEYS = ['name', 'email', 'phone', 'company', 'position', 'address', 'website', 'wechat'];
   const FIELD_SELECTOR = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]';
   // Generic DOM hints for survey/quiz engines. These are semantic markers
   // (question-ish containers and title-ish elements), not per-site selectors.
   const SURVEY_NODE_SELECTOR = '.question, .survey-item, .survey-question, .que, .quiz-question, .exam-question, .qz-question, fieldset, [class*="question"], [class*="survey-item"], [class*="quiz-question"], [class*="exam-question"]';
   const SURVEY_TITLE_SELECTOR = '.question-title, .question__title, .question-head, .survey-question__title, legend, [role="heading"], [class*="question-title"], [class*="question-head"]';
+  const LONG_TITLE_LIMIT = 36;
 
   function loadSettings() {
     chrome.storage.sync.get(
@@ -127,10 +130,29 @@
 
   function profileWithoutSensitiveValues(profile) {
     var out = {};
+    var customCount = 0;
     Object.keys(profile || {}).forEach(function(k) {
-      if (!isSensitiveProfileKey(k)) out[k] = profile[k];
+      if (isSensitiveProfileKey(k)) return;
+      var isDefault = DEFAULT_PROFILE_KEYS.indexOf(k) !== -1;
+      if (!isDefault && customCount >= CUSTOM_PROFILE_FIELD_LIMIT) return;
+      out[k] = profile[k];
+      if (!isDefault) customCount++;
     });
     return out;
+  }
+
+  function isDefaultProfileKey(key) {
+    return DEFAULT_PROFILE_KEYS.indexOf(key) !== -1;
+  }
+
+  function getCustomProfileFieldCount(profile) {
+    return Object.keys(profile || {}).filter(function(k) { return !isDefaultProfileKey(k); }).length;
+  }
+
+  function canAddProfileKey(profile, key) {
+    if (Object.prototype.hasOwnProperty.call(profile || {}, key)) return true;
+    if (isDefaultProfileKey(key)) return true;
+    return getCustomProfileFieldCount(profile) < CUSTOM_PROFILE_FIELD_LIMIT;
   }
 
   function getPasswordValueForField(field, profile) {
@@ -227,7 +249,9 @@
   function isVisibleControl(el) {
     if (!el || el.disabled || el.readOnly || isSensitiveField(el)) return false;
     const rect = el.getBoundingClientRect();
-    return el.isContentEditable || el.type === 'radio' || el.type === 'checkbox' || rect.width >= 20 || rect.height >= 20;
+    var style = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
+    return el.isContentEditable || el.type === 'radio' || el.type === 'checkbox' || (rect.width >= 20 && rect.height >= 10);
   }
 
   function getVisibleControls(container) {
@@ -240,20 +264,28 @@
     inputs.forEach((el, idx) => {
       const isEditable = el.isContentEditable;
       const label = findLabel(el, form);
+      const labelSummary = summarizeLongTitle(label);
+      const choiceGroup = (el.type === 'radio' || el.type === 'checkbox') ? getChoiceGroupControls(el, form) : [];
+      const choiceGroupKey = choiceGroup.length > 1 ? getChoiceGroupKey(choiceGroup, el.type) : '';
       if (isSensitiveField(el, label)) return;
       fields.push({
         index: idx,
+        choiceGroupKey: choiceGroupKey,
         tag: el.tagName.toLowerCase(),
         type: isEditable ? 'contenteditable' : (el.type || ''),
         name: el.name || el.id || el.getAttribute('data-name') || '',
         id: el.id || '',
         placeholder: el.placeholder || '',
         label: label,
+        labelSummary: labelSummary && labelSummary !== label ? labelSummary : '',
         radioOptions: el.type === 'radio' ? getRadioOptions(el, form) : '',
         checkboxOptions: el.type === 'checkbox' ? getCheckboxOptions(el, form) : '',
         required: el.required || false,
         options: el.tagName === 'SELECT'
           ? Array.from(el.options).map(o => o.text).join(', ')
+          : '',
+        selectOptions: el.tagName === 'SELECT'
+          ? Array.from(el.options).map(o => normalizeLabelText(o.text) + ':' + o.value).join(', ')
           : '',
       });
     });
@@ -262,7 +294,7 @@
   var deduped = [];
   fields.forEach(function(f) {
     if (f.type === 'radio' || f.type === 'checkbox') {
-      var key = f.type + '_' + f.name;
+      var key = f.choiceGroupKey || (f.type + '_' + (f.name || normalizeFieldKey(f.label)));
       if (seen[key]) return;
       seen[key] = true;
     }
@@ -272,26 +304,20 @@
   }
 
   function getRadioOptions(el, form) {
-    var name = el.name;
-    if (!name) return '';
+    var radios = getChoiceGroupControls(el, form).filter(function(c) { return c.type === 'radio'; });
     var options = [];
-    Array.prototype.filter.call(form.querySelectorAll('input[type="radio"]'), function(r) {
-      return r.name === name;
-    }).forEach(function(r) {
-      var label = r.labels && r.labels[0] ? r.labels[0].textContent.trim() : r.value;
+    radios.forEach(function(r) {
+      var label = controlLabel(r) || r.value;
       options.push(label + ':' + r.value);
     });
     return options.join(', ');
   }
 
   function getCheckboxOptions(el, form) {
-    var name = el.name;
-    if (!name) return '';
+    var checks = getChoiceGroupControls(el, form).filter(function(c) { return c.type === 'checkbox'; });
     var options = [];
-    Array.prototype.filter.call(form.querySelectorAll('input[type="checkbox"]'), function(c) {
-      return c.name === name;
-    }).forEach(function(c) {
-      var label = c.labels && c.labels[0] ? c.labels[0].textContent.trim() : c.value;
+    checks.forEach(function(c) {
+      var label = controlLabel(c) || c.value;
       options.push(label + ':' + c.value);
     });
     return options.join(', ');
@@ -306,17 +332,131 @@ function triggerGlow(form) {
     });
   }
 
+  function normalizeLabelText(text) {
+    return String(text || '')
+      .replace(/[ⓘ]/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s*＊]+/, '')
+      .replace(/[\s*＊]+$/, '')
+      .trim();
+  }
+
+  function compactLeadSentence(text) {
+    return normalizeLabelText(text)
+      .replace(/^[你您]的?/, '')
+      .replace(/是什么[？?]?$/, '')
+      .replace(/有哪些[？?]?$/, '')
+      .replace(/请(详细)?(描述|说明|列出|填写|选择)/g, '')
+      .trim();
+  }
+
+  function summarizeLongTitle(text) {
+    var clean = normalizeLabelText(text);
+    if (!clean || clean.length <= LONG_TITLE_LIMIT) return clean;
+    var withoutExamples = clean
+      .replace(/（[^）]{0,80}(例如|比如|如|示例)[^）]*）/g, '')
+      .replace(/\([^)]{0,80}(e\.g\.|example|for example)[^)]*\)/ig, '')
+      .replace(/例如[:：].*$/i, '')
+      .replace(/比如[:：].*$/i, '');
+    withoutExamples = normalizeLabelText(withoutExamples);
+    if (withoutExamples && withoutExamples.length <= LONG_TITLE_LIMIT) return withoutExamples;
+
+    var sentences = (withoutExamples || clean).match(/[^。！？?；;]+[。！？?；;]?/g) || [];
+    if (sentences.length > 1) {
+      var summary = compactLeadSentence(sentences[0]);
+      var rest = sentences.slice(1).join(' ');
+      var hints = [];
+      if (/项目|案例|经历|作品/.test(rest)) hints.push('项目经历');
+      if (/多久|多长时间|持续|时间/.test(rest)) hints.push('持续时间');
+      if (/原因|为什么|理由/.test(rest)) hints.push('原因');
+      if (/要求|期望|接受/.test(rest)) hints.push('要求');
+      if (/补充|其他|了解/.test(rest)) hints.push('补充信息');
+      if (hints.length) summary += '、' + hints.join('、');
+      summary = normalizeLabelText(summary);
+      if (summary && summary.length <= LONG_TITLE_LIMIT) return summary;
+      if (summary && summary.length <= LONG_TITLE_LIMIT + 8) return summary.slice(0, LONG_TITLE_LIMIT - 3) + '...';
+    }
+
+    var firstClause = (withoutExamples || clean).split(/[，,、]/)[0];
+    firstClause = compactLeadSentence(firstClause);
+    if (firstClause && firstClause.length >= 6 && firstClause.length <= LONG_TITLE_LIMIT) return firstClause;
+    return clean.slice(0, LONG_TITLE_LIMIT - 3).trim() + '...';
+  }
+
+  function looksLikeFieldWrapper(node) {
+    if (!node || !node.querySelectorAll) return false;
+    var cls = ((node.className || '') + ' ' + (node.id || '')).toString().toLowerCase();
+    if (/(inputs|inputouter|inputmain|wrapper|inner|suffix|prefix|choice|option|radio|checkbox)/.test(cls)) return false;
+    return /(formfield|form-field|field[-_\s]|j-field|fieldmodule|form-item|form_item|fielditem)/.test(cls);
+  }
+
+  function findFieldWrapper(el, form) {
+    var parent = el ? el.parentElement : null;
+    while (parent && parent !== form && parent !== document.body && parent !== document.documentElement) {
+      if (looksLikeFieldWrapper(parent) && parent.querySelectorAll(FIELD_SELECTOR).length >= 1) return parent;
+      parent = parent.parentElement;
+    }
+    return null;
+  }
+
+  function nodeTextWithoutControls(node) {
+    if (!node) return '';
+    if (typeof node.cloneNode !== 'function') return normalizeLabelText(node.textContent || node.innerText || '');
+    var clone = node.cloneNode(true);
+    clone.querySelectorAll('input, textarea, select, button, svg, [contenteditable="true"], [contenteditable="plaintext-only"]').forEach(function(child) {
+      child.remove();
+    });
+    return normalizeLabelText(clone.textContent || '');
+  }
+
+  function findFieldWrapperLabel(el, form) {
+    var wrapper = findFieldWrapper(el, form);
+    if (!wrapper) return '';
+    var controlsChild = null;
+    var children = Array.from(wrapper.children || []);
+    for (var i = 0; i < children.length; i++) {
+      if (children[i] === el || children[i].contains(el)) {
+        controlsChild = children[i];
+        break;
+      }
+    }
+    var candidates = children.filter(function(child) {
+      if (controlsChild && child === controlsChild) return false;
+      if (child === el || child.contains(el)) return false;
+      if (child.querySelectorAll && child.querySelectorAll(FIELD_SELECTOR).length) return false;
+      var cls = ((child.className || '') + ' ' + (child.id || '')).toString().toLowerCase();
+      if (/(error|help|note|tip|hint|description|suffix|prefix|button|action|icon)/.test(cls)) return false;
+      return /(label|title|question|subject|caption|name)/.test(cls) || child.matches('label, legend, h1, h2, h3, h4, h5, h6');
+    });
+    for (var j = 0; j < candidates.length; j++) {
+      var text = nodeTextWithoutControls(candidates[j]);
+      if (text && text.length <= 300) return text;
+    }
+    for (var k = 0; k < children.length; k++) {
+      var child = children[k];
+      if (controlsChild && child === controlsChild) break;
+      if (child === el || child.contains(el)) break;
+      if (child.querySelectorAll && child.querySelectorAll(FIELD_SELECTOR).length) continue;
+      var fallback = nodeTextWithoutControls(child);
+      if (fallback && fallback.length <= 300) return fallback;
+    }
+    return '';
+  }
+
   function precedingFieldText(parent, el) {
     if (!parent || parent === el) return '';
     var children = parent.children;
     for (var i = 0; i < children.length; i++) {
       var child = children[i];
-      if (child === el) break;
+      if (child === el || child.contains(el)) break;
       if (child.querySelector('input, textarea, select')) continue;
       if (!/^(LABEL|SPAN|DIV|P|H[1-6]|DT|DD|TD|TH|STRONG|EM)$/i.test(child.tagName)) continue;
       var cls = (child.className || '').toString().toLowerCase();
       if (/(prefix|icon|append|suffix|btn|button|error|tip|placeholder)/.test(cls)) continue;
-      var text = (child.textContent || '').replace(/\s+/g, ' ').trim();
+      var text = normalizeLabelText(child.textContent || '');
+      if (text && text.length <= 300) return text;
+      if (text && text.length > 40 && text.length <= 180) return text;
+      if (text && text.length > 180 && text.length <= 300) return text;
       if (!text || text.length > 40 || /[，。；：！？、]/.test(text)) continue;
       return text;
     }
@@ -333,6 +473,8 @@ function triggerGlow(form) {
         if (groupLabel) return groupLabel.textContent.trim();
       }
     }
+    var wrapperLabel = findFieldWrapperLabel(el, form);
+    if (wrapperLabel) return wrapperLabel;
     if (el.id) {
       var label = form.querySelector('label[for="' + CSS.escape(el.id) + '"]')
       if (label) return label.textContent.trim();
@@ -423,12 +565,95 @@ function triggerGlow(form) {
   }
 
   function controlLabel(el) {
-    if (el.labels && el.labels[0]) return el.labels[0].textContent.trim();
+    if (!el) return '';
+    if (el.labels && el.labels[0]) return normalizeLabelText(el.labels[0].textContent);
+    if (el.id) {
+      var explicit = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+      if (explicit) return normalizeLabelText(explicit.textContent);
+    }
+    var closestLabel = el.closest && el.closest('label');
+    if (closestLabel) {
+      var labelText = nodeTextWithoutControls(closestLabel);
+      if (labelText) return labelText;
+    }
     var next = el.nextElementSibling;
-    if (next && next.tagName === 'LABEL') return next.textContent.trim();
+    if (next) {
+      var nextText = nodeTextWithoutControls(next);
+      if (nextText && nextText.length <= 120) return nextText;
+    }
     var prev = el.previousElementSibling;
-    if (prev && prev.tagName === 'LABEL') return prev.textContent.trim();
+    if (prev) {
+      var prevText = nodeTextWithoutControls(prev);
+      if (prevText && prevText.length <= 120) return prevText;
+    }
+    var parent = el.parentElement;
+    var depth = 0;
+    while (parent && parent !== document.body && parent !== document.documentElement && depth < 4) {
+      var choiceControls = parent.querySelectorAll('input[type="radio"], input[type="checkbox"]');
+      var cls = ((parent.className || '') + ' ' + (parent.id || '')).toString().toLowerCase();
+      var looksLikeChoice = choiceControls.length === 1 && (
+        parent.tagName === 'LI' ||
+        parent.tagName === 'LABEL' ||
+        /(option|choice|answer|radio|checkbox|cell|item)/.test(cls)
+      );
+      if (looksLikeChoice) {
+        var text = nodeTextWithoutControls(parent);
+        if (text && text.length <= 120) return text;
+      }
+      parent = parent.parentElement;
+      depth++;
+    }
     return '';
+  }
+
+  function getChoiceGroupControls(el, form) {
+    if (!el || (el.type !== 'radio' && el.type !== 'checkbox')) return el ? [el] : [];
+    var scope = form || document;
+    var sameName = el.name
+      ? Array.prototype.filter.call(scope.querySelectorAll('input[type="' + el.type + '"]'), function(c) { return c.name === el.name; })
+      : [];
+    var wrapper = findFieldWrapper(el, scope);
+    if (wrapper) {
+      var wrapperChoices = getVisibleControls(wrapper).filter(function(c) { return c.type === el.type; });
+      if (wrapperChoices.length > sameName.length) return wrapperChoices;
+    }
+    if (sameName.length) return sameName;
+    return [el];
+  }
+
+  function getChoiceGroupKey(controls, type) {
+    return String(type || '') + ':' + controls.map(function(c) {
+      return c.name || c.id || controlLabel(c) || c.value || '';
+    }).join('|');
+  }
+
+  function splitChoiceValues(value) {
+    if (Array.isArray(value)) return value.map(function(v) { return normalizeLabelText(v); }).filter(Boolean);
+    return String(value || '')
+      .split(/[,，、;；\n\r]+/)
+      .map(function(v) { return normalizeLabelText(v); })
+      .filter(Boolean);
+  }
+
+  function choiceTokenMatches(optionValue, optionLabel, token) {
+    var value = normalizeLabelText(optionValue);
+    var label = normalizeLabelText(optionLabel);
+    var t = normalizeLabelText(token);
+    if (!t) return false;
+    if (value === t || label === t) return true;
+    var lower = t.toLowerCase();
+    if (value.toLowerCase() === lower || label.toLowerCase() === lower) return true;
+    var norm = normalizeFieldKey(t);
+    var valueNorm = normalizeFieldKey(value);
+    var labelNorm = normalizeFieldKey(label);
+    if ((!!value && valueNorm === norm) || (!!label && labelNorm === norm)) return true;
+    var labelBase = normalizeFieldKey(label.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, ''));
+    var tokenBase = normalizeFieldKey(t.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, ''));
+    return !!labelBase && !!tokenBase && labelBase === tokenBase;
+  }
+
+  function choiceMatchesAny(optionValue, optionLabel, tokens) {
+    return tokens.some(function(token) { return choiceTokenMatches(optionValue, optionLabel, token); });
   }
 
   function collectQuestionOptions(controls, type) {
@@ -518,11 +743,13 @@ function triggerGlow(form) {
       var question = findQuestionTitle(group, first) || findLabel(first, form) || first.placeholder || first.name || '';
       var optionText = collectQuestionOptions(controls, type);
       var controlIndexes = controls.map(function(c) { return allControls.indexOf(c); }).filter(function(i) { return i >= 0; });
+      var questionSummary = summarizeLongTitle(question);
       return {
         surveyMode: true,
         questionId: gi,
         question: question,
         questionText: question,
+        questionSummary: questionSummary && questionSummary !== question ? questionSummary : '',
         index: controlIndexes[0] || 0,
         controlIndexes: controlIndexes,
         tag: first.tagName.toLowerCase(),
@@ -531,6 +758,7 @@ function triggerGlow(form) {
         id: first.id || '',
         placeholder: first.placeholder || '',
         label: question,
+        labelSummary: questionSummary && questionSummary !== question ? questionSummary : '',
         radioOptions: type === 'radio' ? optionText : '',
         checkboxOptions: type === 'checkbox' ? optionText : '',
         options: type === 'select' ? optionText : '',
@@ -624,6 +852,7 @@ function triggerGlow(form) {
     const surveyMode = looksLikeSurvey(form);
     const fields = surveyMode ? extractSurveyFields(form) : extractFields(form);
     if (fields.length === 0) return;
+    if (!surveyMode) attachLearningListener(form);
     currentBtn = createButton(form);
     if (surveyMode) {
       currentBtn.setAttribute('data-survey', '1');
@@ -1259,6 +1488,7 @@ function triggerGlow(form) {
     const nativeTextareaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
     console.log('[AIFF] applyFill called, result keys:', Object.keys(result), 'fields count:', fields.length);
     const keys = Object.keys(result);
+    suppressLearningUntil = Date.now() + 500;
     for (let k = 0; k < keys.length; k++) {
       const idxStr = keys[k];
       var field = findFieldByKey(fields, idxStr);
@@ -1278,38 +1508,34 @@ function triggerGlow(form) {
       console.log('[AIFF] filling field', idx, 'name:', field.name, 'value:', (isPasswordFieldDescriptor(field) || isSensitiveFieldDescriptor(field)) ? '********' : (typeof value === 'string' ? value.slice(0,50) : String(value).slice(0,50)));
       if (!el) continue;
       if (el.tagName === 'SELECT') {
+        var selectTokens = splitChoiceValues(value);
         if (el.multiple) {
-          var multiVals = Array.isArray(value) ? value : String(value).split(',');
           for (var oi = 0; oi < el.options.length; oi++) {
-            el.options[oi].selected = multiVals.some(function(v) {
-              var t = String(v).trim();
-              return el.options[oi].value === t || (el.options[oi].text || '').trim() === t;
-            });
+            el.options[oi].selected = choiceMatchesAny(el.options[oi].value, el.options[oi].text || el.options[oi].textContent, selectTokens);
           }
         } else {
-          el.value = value;
-          if (el.value !== value) {
-            var opts = el.options;
-            for (var oi2 = 0; oi2 < opts.length; oi2++) {
-              if (opts[oi2].text.trim() === value || opts[oi2].textContent.trim() === value) {
-                el.value = opts[oi2].value;
-                break;
-              }
+          var selectedValue = '';
+          var opts = el.options;
+          for (var oi2 = 0; oi2 < opts.length; oi2++) {
+            if (choiceMatchesAny(opts[oi2].value, opts[oi2].text || opts[oi2].textContent, selectTokens)) {
+              selectedValue = opts[oi2].value;
+              break;
             }
           }
+          if (selectedValue) el.value = selectedValue;
         }
       } else if (el.tagName === 'TEXTAREA') {
         nativeTextareaSetter.call(el, value);
       } else if (el.type === 'radio') {
-        var targetValue = (value === null || value === undefined) ? '' : String(value).trim();
+        var targetTokens = splitChoiceValues(value);
         var radioGroup = groupEls.length
           ? groupEls.filter(function(c) { return c.type === 'radio'; })
-          : Array.prototype.filter.call(form.querySelectorAll('input[type="radio"]'), function(r) { return r.name === field.name; });
+          : getChoiceGroupControls(el, form).filter(function(r) { return r.type === 'radio'; });
         var target = null;
         for (var ri = 0; ri < radioGroup.length; ri++) {
           radioGroup[ri].checked = false;
-          var radioLabel = radioGroup[ri].labels && radioGroup[ri].labels[0] ? radioGroup[ri].labels[0].textContent.trim() : controlLabel(radioGroup[ri]);
-          if (radioGroup[ri].value === targetValue || radioLabel === targetValue) target = radioGroup[ri];
+          var radioLabel = controlLabel(radioGroup[ri]);
+          if (choiceMatchesAny(radioGroup[ri].value, radioLabel, targetTokens)) target = radioGroup[ri];
         }
         if (target) {
           target.checked = true;
@@ -1318,17 +1544,17 @@ function triggerGlow(form) {
           el = null;
         }
       } else if (el.type === 'checkbox') {
-        var vals = Array.isArray(value) ? value : String(value).split(',');
+        var vals = splitChoiceValues(value);
         var cbs = groupEls.length
           ? groupEls.filter(function(c) { return c.type === 'checkbox'; })
-          : Array.prototype.filter.call(form.querySelectorAll('input[type="checkbox"]'), function(c) { return c.name === field.name; });
+          : getChoiceGroupControls(el, form).filter(function(c) { return c.type === 'checkbox'; });
         var matchedAny = false;
         cbs.forEach(function(cb) { cb.checked = false; });
         for (var vi = 0; vi < vals.length; vi++) {
-          var v = vals[vi].trim();
+          var v = vals[vi];
           for (var cbi = 0; cbi < cbs.length; cbi++) {
-            var cbLabel = cbs[cbi].labels && cbs[cbi].labels[0] ? cbs[cbi].labels[0].textContent.trim() : controlLabel(cbs[cbi]);
-            if (cbs[cbi].value === v || cbLabel === v) { cbs[cbi].checked = true; matchedAny = true; break; }
+            var cbLabel = controlLabel(cbs[cbi]);
+            if (choiceTokenMatches(cbs[cbi].value, cbLabel, v)) { cbs[cbi].checked = true; matchedAny = true; break; }
           }
         }
         el = matchedAny ? cbs[0] : null;
@@ -1473,7 +1699,9 @@ function triggerGlow(form) {
         var field = findFieldByKey(fields, idxStr);
         if (!field) continue;
         const idx = fields.indexOf(field);
-        const label = field.questionText || field.label || field.placeholder || field.name || '字段 ' + idx;
+        const fullLabel = field.questionText || field.label || field.placeholder || field.name || '字段 ' + idx;
+        const label = field.questionSummary || field.labelSummary || summarizeLongTitle(fullLabel);
+        const labelTitle = fullLabel && fullLabel !== label ? ' title="' + escapeHtml(fullLabel) + '"' : '';
         var val = result[idxStr];
         if (!val) continue;
         var isPasswordPreview = isPasswordFieldDescriptor(field);
@@ -1485,7 +1713,7 @@ function triggerGlow(form) {
         var revealButton = isSensitivePreview ? '<button class="aff-reveal-btn" data-idx="' + escapeHtml(idxStr) + '" aria-pressed="false" title="' + (isPasswordPreview ? '显示密码明文' : '显示敏感字段明文') + '">显示</button>' : '';
         itemsHtml += '<div class="aff-preview-item">' +
           '<input type="checkbox" class="aff-preview-check" data-idx="' + idxStr + '" checked>' +
-          '<span class="aff-preview-label">' + escapeHtml(label) + '</span>' +
+          '<span class="aff-preview-label"' + labelTitle + '>' + escapeHtml(label) + '</span>' +
           '<span class="' + valueClass + '"' + valueAttr + '>' + escapeHtml(displayVal) + '</span>' +
           (isFromProfile(val) ? ' <span class="aff-badge aff-badge-profile">档案</span>' : ' <span class="aff-badge aff-badge-ai">AI推荐</span>') +
           revealButton +
@@ -1585,6 +1813,8 @@ function triggerGlow(form) {
   
   var learningMode = false;
   var learningSetting = true;
+  var suppressLearningUntil = 0;
+  var learningDirtyControls = new WeakSet();
   function refreshLearningEntitlement() {
     try {
       chrome.runtime.sendMessage({ type: 'getStatus' }, function(status) {
@@ -1609,40 +1839,138 @@ function triggerGlow(form) {
 
   
   function attachLearningListener(form) {
-    if (!learningMode || !form || form._learningAttached) return;
+    if (!form || form._learningAttached) return;
     form._learningAttached = true;
-    form.addEventListener('change', function(e) {
+    function onLearningEvent(e) {
       var el = e.target;
-      if (!el || !el.name) return;
-      if (el.type === 'radio' || el.type === 'checkbox' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.type === 'text' || el.type === 'email' || el.type === 'tel' || el.type === 'url' || el.type === 'number') {
-        learnFieldDirect(el);
+      if (el && el.closest) el = el.closest(FIELD_SELECTOR);
+      if (!isLearnableElement(el)) return;
+      if (Date.now() < suppressLearningUntil) return;
+      if (el.type === 'radio' || el.type === 'checkbox' || el.tagName === 'SELECT') {
+        learnFieldDirect(el, form);
+        return;
       }
-    });
+      if (e.type === 'input') {
+        learningDirtyControls.add(el);
+        return;
+      }
+      if (e.type === 'focusout' && learningDirtyControls.has(el)) {
+        learningDirtyControls.delete(el);
+        learnFieldDirect(el, form);
+      }
+    }
+    form.addEventListener('input', onLearningEvent, true);
+    form.addEventListener('change', onLearningEvent, true);
+    form.addEventListener('focusout', onLearningEvent, true);
   }
 
-  function learnFieldDirect(el) {
+  function isLearnableElement(el) {
+    if (!el || el.disabled || el.readOnly || isSensitiveField(el)) return false;
+    if (el.isContentEditable) return true;
+    return el.type === 'radio' ||
+      el.type === 'checkbox' ||
+      el.tagName === 'SELECT' ||
+      el.tagName === 'TEXTAREA' ||
+      el.type === 'text' ||
+      el.type === 'email' ||
+      el.type === 'tel' ||
+      el.type === 'url' ||
+      el.type === 'number' ||
+      el.type === 'search';
+  }
+
+  function isGenericLearningKey(key) {
+    return !key ||
+      /^field[_-]?\d*$/i.test(key) ||
+      /^custom[_-]?\d*$/i.test(key) ||
+      /^hiddentextarea$/i.test(key);
+  }
+
+  function getLearningKeyForElement(el, form) {
+    var rawKey = el ? (el.name || el.id || el.getAttribute('data-name') || '') : '';
+    var label = findLabel(el, form);
+    var summary = summarizeLongTitle(label);
+    if (summary && el && (el.type === 'radio' || el.type === 'checkbox')) return summary;
+    if (summary && (isGenericLearningKey(rawKey) || normalizeLabelText(label).length > LONG_TITLE_LIMIT)) return summary;
+    if (rawKey && !isGenericLearningKey(rawKey)) return rawKey;
+    if (summary) return summary;
+    if (el && el.placeholder) return el.placeholder;
+    return rawKey && !isGenericLearningKey(rawKey) ? rawKey : '';
+  }
+
+  function getLearningKeyForField(field) {
+    if (!field) return '';
+    var key = field.labelSummary || field.questionSummary || summarizeLongTitle(field.label || field.questionText || field.question || '');
+    if (key) return key;
+    key = field.name || field.id || '';
+    return isGenericLearningKey(key) ? '' : key;
+  }
+
+  function parseChoiceOptions(optionText) {
+    var map = {};
+    String(optionText || '').split(/\s*,\s*/).forEach(function(part) {
+      var idx = part.lastIndexOf(':');
+      if (idx <= 0) return;
+      var label = normalizeLabelText(part.slice(0, idx));
+      var value = normalizeLabelText(part.slice(idx + 1));
+      if (label && value) map[value] = label;
+    });
+    return map;
+  }
+
+  function normalizeChoiceLearningValue(field, value) {
+    if (!field || !value) return value;
+    var optionText = '';
+    if (field.type === 'checkbox') optionText = field.checkboxOptions;
+    else if (field.type === 'radio') optionText = field.radioOptions;
+    else if (field.tag === 'select' || field.type === 'select-one' || field.type === 'select-multiple') optionText = field.selectOptions;
+    else return value;
+    var optionMap = parseChoiceOptions(optionText);
+    if (!Object.keys(optionMap).length) return value;
+    var parts = splitChoiceValues(value);
+    var mapped = parts.map(function(part) {
+      var clean = normalizeLabelText(part);
+      return optionMap[clean] || clean;
+    });
+    return mapped.join(',');
+  }
+
+  function learnFieldDirect(el, form) {
     if (!learningMode) return;
-    var key = el.name || el.id || '';
-    if (!key || key.indexOf('field_') === 0 || key.indexOf('custom_') === 0) return;
+    var key = getLearningKeyForElement(el, form || document);
+    if (!key) return;
     var val;
     if (el.type === 'radio') {
-      var cr = document.querySelector('input[name="' + el.name + '"]:checked');
-      val = cr ? cr.value : el.value;
+      var scope = form || document;
+      var cr = el.name ? scope.querySelector('input[type="radio"][name="' + CSS.escape(el.name) + '"]:checked') : (el.checked ? el : null);
+      val = cr ? (controlLabel(cr) || cr.value) : (controlLabel(el) || el.value);
     } else if (el.type === 'checkbox') {
-      var cbs = document.querySelectorAll('input[type="checkbox"][name="' + el.name + '"]:checked');
+      var cbs = getChoiceGroupControls(el, form || document).filter(function(c) { return c.type === 'checkbox' && c.checked; });
       var cbVals = [];
-      cbs.forEach(function(c) { cbVals.push(c.value || 'checked'); });
+      cbs.forEach(function(c) { cbVals.push(controlLabel(c) || c.value || 'checked'); });
       val = cbVals.join(',');
+    } else if (el.tagName === 'SELECT') {
+      var selectedOptions = Array.from(el.selectedOptions || []).map(function(o) {
+        return normalizeLabelText(o.text || o.textContent) || o.value;
+      });
+      val = selectedOptions.join(',');
+    } else if (el.isContentEditable) {
+      val = (el.textContent || '').trim();
     } else {
       val = el.value.trim();
     }
-    if (!val || val.length < 1 || val.length > 200) return;
+    if (!val || val.length < 1 || val.length > 2000) return;
     chrome.storage.local.get(['profile'], function(d) {
       var profile = d.profile || {};
       if (profile[key] === val) return;
+      if (!canAddProfileKey(profile, key)) {
+        showToast('自定义档案字段已达 100 个，未继续学习新字段', true);
+        return;
+      }
       profile[key] = String(val);
       chrome.storage.local.set({ profile: profile }, function() {
-        showToast('已学习: ' + key + ' = ' + val);
+        var shortVal = String(val).length > 60 ? String(val).slice(0, 57) + '...' : String(val);
+        showToast('已学习: ' + key + ' = ' + shortVal);
       });
     });
   }
@@ -1652,24 +1980,38 @@ function triggerGlow(form) {
     if (fields && fields[0] && fields[0].surveyMode) return;
     if (!licenseActive && getAiTotalCount() >= FREE_AI_TOTAL_LIMIT) return;
     var learned = 0;
-    var profileVals = Object.values(profile).filter(function(v) { return v && v.length > 0; });
+    var updated = 0;
+    var customCount = getCustomProfileFieldCount(profile);
+    var profileVals = Object.values(profile).filter(function(v) { return v && String(v).length > 0; });
     Object.keys(result).forEach(function(k) {
       var val = result[k];
-      if (!val || val.length < 1 || val.length > 200) return;
-      if (profileVals.some(function(pv) { return pv === val; })) return;
+      if (!val || String(val).length < 1 || String(val).length > 2000) return;
+      if (profileVals.some(function(pv) { return String(pv) === String(val); })) return;
       // Find field by index or name
       var field = fields ? (fields[k] || fields.find(function(f) { return f.name === k; })) : null;
       if (field && isSensitiveFieldDescriptor(field)) return;
-      var key = field ? (field.label || field.name) : null;
-      if (!key || key.indexOf('field_') === 0 || key.indexOf('custom_') === 0) return;
-      if (!profile[key]) {
+      var key = getLearningKeyForField(field);
+      if (!key) return;
+      val = normalizeChoiceLearningValue(field, val);
+      var hasKey = Object.prototype.hasOwnProperty.call(profile, key);
+      if (!hasKey) {
+        if (!isDefaultProfileKey(key) && customCount >= CUSTOM_PROFILE_FIELD_LIMIT) return;
         profile[key] = String(val);
+        if (!isDefaultProfileKey(key)) customCount++;
         learned++;
+      } else if (profile[key] !== String(val)) {
+        profile[key] = String(val);
+        updated++;
       }
     });
-    if (learned > 0) {
+    if (learned > 0 || updated > 0) {
       chrome.storage.local.set({ profile: profile }, function() {
-        showToast('已学习 ' + learned + ' 个 AI 生成字段');
+        var msg = learned > 0 && updated > 0
+          ? ('已学习 ' + learned + ' 个字段，更新 ' + updated + ' 个字段')
+          : learned > 0
+            ? ('已学习 ' + learned + ' 个 AI 生成字段')
+            : ('已更新 ' + updated + ' 个已学习字段');
+        showToast(msg);
       });
     }
   }

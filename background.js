@@ -7,6 +7,11 @@ const LICENSE_STATUS_ALARM_NAME = 'affLicenseStatusRefresh';
 const LICENSE_STATUS_REFRESH_MINUTES = 30;
 const LICENSE_STATUS_REFRESH_MS = LICENSE_STATUS_REFRESH_MINUTES * 60 * 1000;
 const LICENSE_STATUS_GRACE_MS = 24 * 60 * 60 * 1000;
+const AI_CHUNK_FIELD_THRESHOLD = 12;
+const AI_CHUNK_SIZE = 8;
+const AI_CHUNK_MAX_PARALLEL = 3;
+const FREE_CUSTOM_FIELD_LIMIT = 5;
+const MAX_CUSTOM_FIELD_LIMIT = 100;
 let directAiEntitlementMemoryCache = null;
 // Context menu
 chrome.contextMenus.create({ id: 'aiFill', title: '✨ AI 填充', contexts: ['all'] }, function() { if (chrome.runtime.lastError) {} });
@@ -272,6 +277,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             licenseStatus = sd.status;
           }
         } catch (e) {}
+        const customFieldLimit = licenseActive ? MAX_CUSTOM_FIELD_LIMIT : FREE_CUSTOM_FIELD_LIMIT;
         sendResponse({
           enabled: data.enabled !== false,
           dailyCount: data.totalCount || 0,
@@ -283,8 +289,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           aiTotalLimit: 10,
           aiTotalRemaining: licenseActive ? -1 : Math.max(0, 10 - usage),
           customFieldCount: customCount,
-          customFieldLimit: 5,
-          customFieldRemaining: Math.max(0, 5 - customCount),
+          customFieldLimit: customFieldLimit,
+          customFieldRemaining: Math.max(0, customFieldLimit - customCount),
         });
       }
     );
@@ -661,6 +667,50 @@ function getChatResponseText(data) {
   return String(content || '');
 }
 
+function extractJsonObject(text) {
+  var start = String(text || '').indexOf('{');
+  while (start >= 0) {
+    var depth = 0, inStr = false, escaped = false;
+    for (var i = start; i < text.length; i++) {
+      var c = text[i];
+      if (inStr) {
+        if (escaped) escaped = false;
+        else if (c === '\\') escaped = true;
+        else if (c === '"') inStr = false;
+        continue;
+      }
+      if (c === '"') inStr = true;
+      else if (c === '{') depth++;
+      else if (c === '}') { depth--; if (depth === 0) return text.slice(start, i + 1); }
+    }
+    start = text.indexOf('{', start + 1);
+  }
+  return null;
+}
+
+function parseAIJsonResult(data) {
+  var content = getChatResponseText(data);
+  console.log('[AIFF] Raw (' + content.length + ' chars):', content.slice(0, 400));
+  var clean = content
+    .replace(/\{\{\s*JSON\s*\}?\}?/gi, '')
+    .replace(/\{\{\s*\/JSON\s*\}?\}?/gi, '')
+    .replace(/```json\s*/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  var jsonStr = extractJsonObject(clean);
+  if (!jsonStr) {
+    console.error('[AIFF] No JSON in:', content.slice(0, 400));
+    throw new Error('AI returned no valid JSON. Please try again.');
+  }
+  try {
+    console.log('[AIFF] Parsing (' + jsonStr.length + ' chars):', jsonStr.slice(0, 200));
+    return JSON.parse(jsonStr);
+  } catch (e) {
+    console.error('[AIFF] Parse error:', e.message, '|', jsonStr.slice(0, 400));
+    throw new Error('AI JSON parse failed. Please try again.');
+  }
+}
+
 function isCustomApiProvider(provider) {
   return String(provider || '').toLowerCase() === 'custom';
 }
@@ -783,6 +833,120 @@ async function handleAskSelectionAI(msg) {
   };
 }
 
+function quotePromptValue(value) {
+  return String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\s+/g, ' ').trim();
+}
+
+function buildFillPrompt(fields, profile, aiRecommend, surveyMode) {
+  const fieldDescriptions = fields.map((f, i) => {
+    if (surveyMode) {
+      const q = f.questionText || f.question || f.label || ('Question ' + i);
+      const qs = f.questionSummary || f.labelSummary || '';
+      const parts = ['Question ' + i + ': "' + quotePromptValue(q) + '"'];
+      if (qs && qs !== q) parts.push('summary: "' + quotePromptValue(qs) + '"');
+      const typeLabel = f.type === 'radio' ? 'single-choice'
+        : f.type === 'checkbox' ? 'multiple-choice'
+        : f.type === 'textarea' ? 'fill-in'
+        : f.type === 'select' ? 'dropdown'
+        : (f.type || 'unknown');
+      parts.push('type: ' + typeLabel);
+      if (f.radioOptions) parts.push('options: [' + f.radioOptions + ']');
+      else if (f.checkboxOptions) parts.push('options: [' + f.checkboxOptions + ']');
+      else if (f.options) parts.push('options: [' + f.options + ']');
+      return parts.join('\n  ');
+    }
+    const parts = [];
+    if (f.labelSummary && f.labelSummary !== f.label) parts.push('label_summary: "' + quotePromptValue(f.labelSummary) + '"');
+    if (f.label) parts.push('label: "' + quotePromptValue(f.label) + '"');
+    if (f.type) parts.push('type: "' + quotePromptValue(f.type) + '"');
+    if (f.placeholder) parts.push('placeholder: "' + quotePromptValue(f.placeholder) + '"');
+    if (f.name) parts.push('name: "' + quotePromptValue(f.name) + '"');
+    if (f.required) parts.push('required: true');
+    if (f.options) parts.push('options: [' + f.options + ']');
+    if (f.type === 'radio' && f.radioOptions) parts.push('options: [' + f.radioOptions + ']');
+    if (f.type === 'checkbox' && f.checkboxOptions) parts.push('options: [' + f.checkboxOptions + ']');
+    return 'Field ' + i + ': ' + parts.join(', ');
+  }).join('\n');
+
+  const profileEntries = Object.entries(profile || {}).filter(e => e[1]).map(function(e) {
+    var val = String(e[1]);
+    if (val.length > 80) val = val.slice(0, 80) + '...';
+    return [e[0], val];
+  });
+  const profileStr = profileEntries.length > 0
+    ? profileEntries.map(e => '- ' + e[0] + ': ' + e[1]).join('\n')
+    : '(未设置个人信息)';
+
+  const systemPrompt = surveyMode
+    ? 'You are answering a survey or exam on behalf of the user. Use the user profile only when it is relevant and safe. When summary and full question text are both present, use the summary to identify the question and the full question text for exact instructions. For single-choice questions return exactly one option label. For multiple-choice return comma-separated option labels. For fill-in or dropdown questions return a concise natural answer or one option label. For rating questions return the option label. All values must be strings. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric question index from the Survey Questions list (Question 0 -> key "0", Question 1 -> key "1", etc.). Never use question text or option text as JSON keys.'
+    : (aiRecommend
+      ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. When label_summary and label are both present, use label_summary to identify the field and label for exact instructions. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.'
+      : 'You are a form-filling assistant. Match profile data to form fields by label or name. If a matching profile entry exists, use it. When label_summary and label are both present, use label_summary to identify the field and label for exact instructions. All values must be strings. If not, leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.');
+
+  const userMessage = surveyMode
+    ? 'User Profile:\n' + profileStr + '\n\nSurvey/Exam Questions:\n' + fieldDescriptions + '\n\nAnswer every question. Wrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:'
+    : 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
+  return { fieldDescriptions, systemPrompt, userMessage, messages: [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userMessage },
+  ] };
+}
+
+function remapChunkResult(chunkResult, chunkFields, startIndex) {
+  const out = {};
+  Object.keys(chunkResult || {}).forEach(function(key) {
+    var raw = String(key || '').trim();
+    var localIdx = parseInt(raw, 10);
+    if (!isNaN(localIdx) && String(localIdx) === raw && localIdx >= 0 && localIdx < chunkFields.length) {
+      out[String(startIndex + localIdx)] = chunkResult[key];
+      return;
+    }
+    var hitIdx = chunkFields.findIndex(function(f) { return f.name === raw || f.id === raw; });
+    if (hitIdx >= 0) out[String(startIndex + hitIdx)] = chunkResult[key];
+  });
+  return out;
+}
+
+async function mapWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  let next = 0;
+  const runners = new Array(Math.min(limit, items.length)).fill(0).map(async function() {
+    while (next < items.length) {
+      const current = next++;
+      results[current] = await worker(items[current], current);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+async function callDirectFillModel(msg, fields) {
+  const prompt = buildFillPrompt(fields, msg.profile || {}, msg.aiRecommend === true, msg.surveyMode === true);
+  console.log('[AIFF] Fields sent to AI:', prompt.fieldDescriptions.slice(0, 500));
+  console.log('[AIFF] Fields sent to AI (' + fields.length + '):', prompt.fieldDescriptions.slice(0, 800));
+  const directEndpoint = assertClientAiEndpointAllowed(normalizeChatCompletionsEndpoint(msg.apiEndpoint));
+  const data = await fetchCompatibleChatCompletion(directEndpoint, msg.apiKey, msg.apiModel, prompt.messages, prompt.systemPrompt, prompt.userMessage);
+  console.log('[AIFF] Raw response:', JSON.stringify(data).slice(0, 500));
+  return parseAIJsonResult(data);
+}
+
+async function callDirectFillModelMaybeChunked(msg) {
+  const fields = Array.isArray(msg.fields) ? msg.fields : [];
+  const surveyMode = msg.surveyMode === true;
+  const shouldChunk = msg.aiRecommend === true && !surveyMode && fields.length > AI_CHUNK_FIELD_THRESHOLD;
+  if (!shouldChunk) return callDirectFillModel(msg, fields);
+  const chunks = [];
+  for (let start = 0; start < fields.length; start += AI_CHUNK_SIZE) {
+    chunks.push({ start: start, fields: fields.slice(start, start + AI_CHUNK_SIZE) });
+  }
+  console.log('[AIFF] Chunking AI request:', fields.length, 'fields ->', chunks.length, 'chunks');
+  const chunkResults = await mapWithConcurrency(chunks, AI_CHUNK_MAX_PARALLEL, async function(chunk) {
+    const parsed = await callDirectFillModel(Object.assign({}, msg, { fields: chunk.fields }), chunk.fields);
+    return remapChunkResult(parsed, chunk.fields, chunk.start);
+  });
+  return Object.assign({}, ...chunkResults);
+}
+
 async function handleCallAI(msg) {
   const normalizedEndpoint = normalizeChatCompletionsEndpoint(msg.apiEndpoint);
   if (msg.aiRecommend === true && !isCustomApiProvider(msg.apiProvider)) {
@@ -838,108 +1002,7 @@ async function handleCallAI(msg) {
   if (shouldCheckDirectUsage) {
     directEntitlement = await syncDirectAiUsage(msg, { requirePro: true });
   }
-  const surveyMode = msg.surveyMode === true;
-  const fieldDescriptions = msg.fields.map((f, i) => {
-    if (surveyMode) {
-      const q = f.questionText || f.question || f.label || ('Question ' + i);
-      const parts = ['Question ' + i + ': "' + q + '"'];
-      const typeLabel = f.type === 'radio' ? 'single-choice'
-        : f.type === 'checkbox' ? 'multiple-choice'
-        : f.type === 'textarea' ? 'fill-in'
-        : f.type === 'select' ? 'dropdown'
-        : (f.type || 'unknown');
-      parts.push('type: ' + typeLabel);
-      if (f.radioOptions) parts.push('options: [' + f.radioOptions + ']');
-      else if (f.checkboxOptions) parts.push('options: [' + f.checkboxOptions + ']');
-      else if (f.options) parts.push('options: [' + f.options + ']');
-      return parts.join('\n  ');
-    }
-    const parts = [];
-    if (f.label) parts.push('label: "' + f.label + '"');
-    if (f.type) parts.push('type: "' + f.type + '"');
-    if (f.placeholder) parts.push('placeholder: "' + f.placeholder + '"');
-    if (f.name) parts.push('name: "' + f.name + '"');
-    if (f.required) parts.push('required: true');
-    if (f.options) parts.push('options: [' + f.options + ']');
-    if (f.type === 'radio' && f.radioOptions) parts.push('options: [' + f.radioOptions + ']');
-    if (f.type === 'checkbox' && f.checkboxOptions) parts.push('options: [' + f.checkboxOptions + ']');
-    return 'Field ' + i + ': ' + parts.join(', ');
-  }).join('\n');
-
-  const profileEntries = Object.entries(msg.profile).filter(e => e[1]).map(function(e) {
-    var val = e[1];
-    if (val.length > 80) val = val.slice(0, 80) + '...';
-    return [e[0], val];
-  });
-  const profileStr = profileEntries.length > 0
-    ? profileEntries.map(e => '- ' + e[0] + ': ' + e[1]).join('\n')
-    : '(未设置个人信息)';
-
-  const systemPrompt = surveyMode
-    ? 'You are answering a survey or exam on behalf of the user. Use the user profile only when it is relevant and safe. For single-choice questions return exactly one option label. For multiple-choice return comma-separated option labels. For fill-in or dropdown questions return a concise natural answer or one option label. For rating questions return the option label. All values must be strings. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric question index from the Survey Questions list (Question 0 -> key "0", Question 1 -> key "1", etc.). Never use question text or option text as JSON keys.'
-    : (msg.aiRecommend
-      ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.'
-      : 'You are a form-filling assistant. Match profile data to form fields by label or name. If a matching profile entry exists, use it. All values must be strings. If not, leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.');
-
-  console.log('[AIFF] Fields sent to AI:', fieldDescriptions.slice(0, 500));
-  console.log('[AIFF] Fields sent to AI (' + msg.fields.length + '):', fieldDescriptions.slice(0, 800));
-  const userMessage = surveyMode
-    ? 'User Profile:\n' + profileStr + '\n\nSurvey/Exam Questions:\n' + fieldDescriptions + '\n\nAnswer every question. Wrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:'
-    : 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
-
-  const messages = [
-    { role: 'system', content: systemPrompt },
-    { role: 'user', content: userMessage },
-  ];
-  const directEndpoint = assertClientAiEndpointAllowed(normalizedEndpoint);
-  const data = await fetchCompatibleChatCompletion(directEndpoint, msg.apiKey, msg.apiModel, messages, systemPrompt, userMessage);
-  console.log('[AIFF] Raw response:', JSON.stringify(data).slice(0, 500));
-
-  let content = getChatResponseText(data);
-  console.log('[AIFF] Raw (' + content.length + ' chars):', content.slice(0, 400));
-
-  // Strip markers and markdown, then find JSON while respecting quoted strings.
-  function extractJsonObject(text) {
-    var start = text.indexOf('{');
-    while (start >= 0) {
-      var depth = 0, inStr = false, escaped = false;
-      for (var i = start; i < text.length; i++) {
-        var c = text[i];
-        if (inStr) {
-          if (escaped) escaped = false;
-          else if (c === '\\') escaped = true;
-          else if (c === '"') inStr = false;
-          continue;
-        }
-        if (c === '"') inStr = true;
-        else if (c === '{') depth++;
-        else if (c === '}') { depth--; if (depth === 0) return text.slice(start, i + 1); }
-      }
-      start = text.indexOf('{', start + 1);
-    }
-    return null;
-  }
-  var clean = content
-    .replace(/\{\{\s*JSON\s*\}?\}?/gi, '')
-    .replace(/\{\{\s*\/JSON\s*\}?\}?/gi, '')
-    .replace(/```json\s*/gi, '')
-    .replace(/```/g, '')
-    .trim();
-  var jsonStr = extractJsonObject(clean);
-
-  if (!jsonStr) {
-    console.error('[AIFF] No JSON in:', content.slice(0, 400));
-    throw new Error('AI returned no valid JSON. Please try again.');
-  }
-
-  let parsed;
-  try {
-    console.log('[AIFF] Parsing (' + jsonStr.length + ' chars):', jsonStr.slice(0, 200));
-    parsed = JSON.parse(jsonStr);
-  } catch (e) {
-    console.error('[AIFF] Parse error:', e.message, '|', jsonStr.slice(0, 400));
-    throw new Error('AI JSON parse failed. Please try again.');
-  }
+  const parsed = await callDirectFillModelMaybeChunked(msg);
   if (shouldCheckDirectUsage && directEntitlement && directEntitlement.pro !== true && shouldCountDirectAiUsage(msg, parsed)) {
     await syncDirectAiUsage(msg, { consume: true, requirePro: true });
   }

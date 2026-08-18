@@ -20,6 +20,9 @@ const CORS = {
 const FREE_AI_LIMIT = 10;
 const FREE_AI_IP_DAILY_LIMIT = 30;
 const KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const AI_CHUNK_FIELD_THRESHOLD = 12;
+const AI_CHUNK_SIZE = 8;
+const AI_CHUNK_MAX_PARALLEL = 3;
 
 function env(name, fallback) {
   const v = process.env[name];
@@ -364,24 +367,30 @@ function sanitizeProfileForAI(profile) {
 }
 
 function describeField(f, i, surveyMode) {
+  function quotePromptValue(value) {
+    return String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\s+/g, ' ').trim();
+  }
   if (surveyMode) {
     const q = f.questionText || f.question || f.label || ('Question ' + i);
+    const qs = f.questionSummary || f.labelSummary || '';
     const typeLabel = f.type === 'radio' ? 'single-choice'
       : f.type === 'checkbox' ? 'multiple-choice'
       : f.type === 'textarea' ? 'fill-in'
       : f.type === 'select' ? 'dropdown'
       : (f.type || 'unknown');
-    const parts = ['Question ' + i + ': "' + q + '"', 'type: ' + typeLabel];
+    const parts = ['Question ' + i + ': "' + quotePromptValue(q) + '"', 'type: ' + typeLabel];
+    if (qs && qs !== q) parts.splice(1, 0, 'summary: "' + quotePromptValue(qs) + '"');
     if (f.radioOptions) parts.push('options: [' + f.radioOptions + ']');
     else if (f.checkboxOptions) parts.push('options: [' + f.checkboxOptions + ']');
     else if (f.options) parts.push('options: [' + f.options + ']');
     return parts.join('\n  ');
   }
   const parts = [];
-  if (f.label) parts.push('label: "' + f.label + '"');
-  if (f.type) parts.push('type: "' + f.type + '"');
-  if (f.placeholder) parts.push('placeholder: "' + f.placeholder + '"');
-  if (f.name) parts.push('name: "' + f.name + '"');
+  if (f.labelSummary && f.labelSummary !== f.label) parts.push('label_summary: "' + quotePromptValue(f.labelSummary) + '"');
+  if (f.label) parts.push('label: "' + quotePromptValue(f.label) + '"');
+  if (f.type) parts.push('type: "' + quotePromptValue(f.type) + '"');
+  if (f.placeholder) parts.push('placeholder: "' + quotePromptValue(f.placeholder) + '"');
+  if (f.name) parts.push('name: "' + quotePromptValue(f.name) + '"');
   if (f.required) parts.push('required: true');
   if (f.options) parts.push('options: [' + f.options + ']');
   if (f.type === 'radio' && f.radioOptions) parts.push('options: [' + f.radioOptions + ']');
@@ -403,8 +412,8 @@ function buildRecommendRequest(payload) {
     ? profileEntries.map(function (e) { return '- ' + e[0] + ': ' + e[1]; }).join('\n')
     : '(未配置个人信息)';
   const systemPrompt = surveyMode
-    ? 'You are answering a survey or exam on behalf of the user. Use the user profile only when it is relevant and safe. For single-choice questions return exactly one option label. For multiple-choice return comma-separated option labels. For fill-in or dropdown questions return a concise natural answer or one option label. For rating questions return the option label. All values must be strings. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric question index from the Survey Questions list (Question 0 -> key "0", Question 1 -> key "1", etc.). Never use question text or option text as JSON keys.'
-    : 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.';
+    ? 'You are answering a survey or exam on behalf of the user. Use the user profile only when it is relevant and safe. When summary and full question text are both present, use the summary to identify the question and the full question text for exact instructions. For single-choice questions return exactly one option label. For multiple-choice return comma-separated option labels. For fill-in or dropdown questions return a concise natural answer or one option label. For rating questions return the option label. All values must be strings. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric question index from the Survey Questions list (Question 0 -> key "0", Question 1 -> key "1", etc.). Never use question text or option text as JSON keys.'
+    : 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. When label_summary and label are both present, use label_summary to identify the field and label for exact instructions. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.';
   const userMessage = surveyMode
     ? 'User Profile:\n' + profileStr + '\n\nSurvey/Exam Questions:\n' + fieldDescriptions + '\n\nAnswer every question. Wrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:'
     : 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
@@ -505,8 +514,36 @@ function extractJsonContent(content) {
   return null;
 }
 
-async function callRecommendModel(payload) {
-  const body = buildRecommendRequest(payload);
+function remapChunkResult(chunkResult, chunkFields, startIndex) {
+  const out = {};
+  Object.keys(chunkResult || {}).forEach(function (key) {
+    const raw = String(key || '').trim();
+    const localIdx = parseInt(raw, 10);
+    if (!isNaN(localIdx) && String(localIdx) === raw && localIdx >= 0 && localIdx < chunkFields.length) {
+      out[String(startIndex + localIdx)] = chunkResult[key];
+      return;
+    }
+    const hitIdx = chunkFields.findIndex(function (f) { return f.name === raw || f.id === raw; });
+    if (hitIdx >= 0) out[String(startIndex + hitIdx)] = chunkResult[key];
+  });
+  return out;
+}
+
+async function mapWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  let next = 0;
+  const runners = new Array(Math.min(limit, items.length)).fill(0).map(async function () {
+    while (next < items.length) {
+      const current = next++;
+      results[current] = await worker(items[current], current);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+async function callRecommendModelOnce(payload, fields) {
+  const body = buildRecommendRequest(Object.assign({}, payload, { fields: fields }));
   const endpoint = normalizeChatCompletionsEndpoint(payload.apiEndpoint);
   const variants = buildChatRequestVariants(body);
   const errors = [];
@@ -534,6 +571,22 @@ async function callRecommendModel(payload) {
   const jsonStr = extractJsonContent(content);
   if (!jsonStr) throw new Error('AI returned no valid JSON. Please try again.');
   return JSON.parse(jsonStr);
+}
+
+async function callRecommendModel(payload) {
+  const fields = Array.isArray(payload.fields) ? payload.fields : [];
+  const surveyMode = payload.surveyMode === true;
+  const shouldChunk = !surveyMode && fields.length > AI_CHUNK_FIELD_THRESHOLD;
+  if (!shouldChunk) return callRecommendModelOnce(payload, fields);
+  const chunks = [];
+  for (let start = 0; start < fields.length; start += AI_CHUNK_SIZE) {
+    chunks.push({ start: start, fields: fields.slice(start, start + AI_CHUNK_SIZE) });
+  }
+  const chunkResults = await mapWithConcurrency(chunks, AI_CHUNK_MAX_PARALLEL, async function (chunk) {
+    const parsed = await callRecommendModelOnce(payload, chunk.fields);
+    return remapChunkResult(parsed, chunk.fields, chunk.start);
+  });
+  return Object.assign({}, ...chunkResults);
 }
 
 async function getAiUsage(deviceId) {

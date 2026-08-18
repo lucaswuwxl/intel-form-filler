@@ -357,6 +357,74 @@ const PAGE12_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 </form>
 </body></html>`;
 
+const PAGE13_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>JSJ Form Field</title></head>
+<body>
+<form id="jsjForm" class="ClassicForm-module__VzW0pa__content">
+  <div class="ClassicForm-module__VzW0pa__fields">
+    <div class="FormField-module__SUWzNG__root j-field-field_29">
+      <div class="FieldLabel-module__CmWV_W__label FieldLabel-module__CmWV_W__required FormField-module__SUWzNG__label">\u4f60\u6700\u64c5\u957f\u7684 Web \u540e\u7aef\u8bed\u8a00\u548c\u6846\u67b6\u662f\u4ec0\u4e48\uff1f\u8bf7\u5217\u51fa 1-2 \u4e2a\u53c2\u4e0e\u8fc7\u7684\u6700\u590d\u6742\u7684\u9879\u76ee\u3002</div>
+      <div class="FormField-module__SUWzNG__inputs">
+        <div class="InputWrapper-module__LC-OAW__wrapper InputWrapper-module__LC-OAW__outlined InputWrapper-module__LC-OAW__focusable">
+          <div class="InputWrapper-module__LC-OAW__inner">
+            <div class="InputWrapper-module__LC-OAW__inputOuter"><textarea class="TextArea-module__ce01rW__input" name="field_29" rows="3"></textarea></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <textarea name="hiddenTextarea" style="width:582px;height:0;position:absolute;top:0"></textarea>
+</form>
+</body></html>`;
+
+const PAGE14_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>Generic Field Layout</title></head>
+<body>
+<form id="genericLongForm">
+  <section class="x-card-abc">
+    <p>\u8bf7\u8be6\u7ec6\u63cf\u8ff0\u4e00\u6b21\u4f60\u4e3b\u5bfc\u7684\u6570\u636e\u5e93\u8fc1\u79fb\u7b56\u7565\u3001\u98ce\u9669\u63a7\u5236\u3001\u56de\u6eda\u65b9\u6848\u4ee5\u53ca\u4e0a\u7ebf\u540e\u89c2\u5bdf\u6307\u6807\u3002</p>
+    <div class="y-shell-xyz"><textarea name="migration_case" rows="3"></textarea></div>
+  </section>
+  <textarea name="hiddenTextarea" style="width:582px;height:0;position:absolute;top:0"></textarea>
+</form>
+</body></html>`;
+
+const PAGE15_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>Agentic Tools</title></head>
+<body>
+<form id="agenticToolsForm">
+  <div class="FormField-module__root j-field-field_42">
+    <div class="FieldLabel-module__label">\u4f60\u4f7f\u7528\u8fc7\u4ee5\u4e0b\u54ea\u4e9b agentic coding \u5de5\u5177?(可多选)</div>
+    <div class="FormField-module__inputs">
+      <div class="CheckboxOption-module__option"><input id="toolClaude" type="checkbox" name="agent_tool_1" value="1Tb5"><span class="formsathi-input-wrapper">ⓘ</span><span class="CheckboxOption-module__text">Claude Code</span></div>
+      <div class="CheckboxOption-module__option"><input id="toolCodex" type="checkbox" name="agent_tool_2" value="xpHs"><span class="formsathi-input-wrapper">ⓘ</span><span class="CheckboxOption-module__text">Codex</span></div>
+      <div class="CheckboxOption-module__option"><input id="toolCursor" type="checkbox" name="agent_tool_3" value="vPDp"><span class="formsathi-input-wrapper">ⓘ</span><span class="CheckboxOption-module__text">Cursor（Agent 模式）</span></div>
+    </div>
+  </div>
+</form>
+</body></html>`;
+
+const PAGE16_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>Encoded Selects</title></head>
+<body>
+<form id="encodedSelectForm">
+  <label for="favoriteIde">\u4f60\u6700\u5e38\u7528\u7684 IDE \u662f\u4ec0\u4e48\uff1f</label>
+  <select id="favoriteIde" name="favorite_ide">
+    <option value="">请选择</option>
+    <option value="c1">Claude Code</option>
+    <option value="c2">Cursor</option>
+    <option value="c3">Codex</option>
+  </select>
+  <label for="devEnvs">\u4f60\u5e38\u7528\u7684\u5f00\u53d1\u73af\u5883\u6709\u54ea\u4e9b\uff1f</label>
+  <select id="devEnvs" name="dev_envs" multiple>
+    <option value="m1">macOS</option>
+    <option value="w2">Windows</option>
+    <option value="l3">Linux</option>
+  </select>
+</form>
+</body></html>`;
+
+const PAGE17_HTML = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Many Fields</title></head>' +
+  '<body><form id="manyFieldsForm">' +
+  Array.from({ length: 18 }, (_, i) => '<label for="bulk' + i + '">Bulk Field ' + i + '</label><input id="bulk' + i + '" name="bulk_' + i + '" value="">').join('') +
+  '</form></body></html>';
+
 function parseFields(userMessage) {
   const block = String(userMessage || '').split('Form Fields:\n')[1] || '';
   const fields = [];
@@ -385,6 +453,9 @@ function parseSurveyQuestions(userMessage) {
 }
 
 (async () => {
+  let bulkMockCalls = 0;
+  let bulkMockActive = 0;
+  let bulkMockMaxActive = 0;
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
     if (u.pathname === '/') {
@@ -452,6 +523,31 @@ function parseSurveyQuestions(userMessage) {
       res.end(PAGE12_HTML);
       return;
     }
+    if (u.pathname === '/jsjform') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE13_HTML);
+      return;
+    }
+    if (u.pathname === '/generic-long-field') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE14_HTML);
+      return;
+    }
+    if (u.pathname === '/agentic-tools') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE15_HTML);
+      return;
+    }
+    if (u.pathname === '/encoded-selects') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE16_HTML);
+      return;
+    }
+    if (u.pathname === '/many-fields') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE17_HTML);
+      return;
+    }
     if (u.pathname === '/compat/v1/chat/completions') {
       let body = '';
       req.on('data', c => body += c);
@@ -489,7 +585,7 @@ function parseSurveyQuestions(userMessage) {
     if (u.pathname === '/mock') {
       let body = '';
       req.on('data', c => body += c);
-      req.on('end', () => {
+      req.on('end', async () => {
         try {
           const parsed = JSON.parse(body);
           const userMsg = (parsed.messages || []).map(m => m.content || '').join('\n');
@@ -560,6 +656,45 @@ function parseSurveyQuestions(userMessage) {
             result = { '0': 'dynamic value' };
           } else if (userMsg.includes('Search keyword')) {
             result = { search: 'hello world' };
+          } else if (userMsg.includes('Web \u540e\u7aef\u8bed\u8a00')) {
+            result = {};
+            parseFields(userMsg).forEach(f => {
+              if (f.label.indexOf('Web \u540e\u7aef\u8bed\u8a00') >= 0) result[String(f.idx)] = 'Node.js/NestJS and Ruby on Rails; complex projects include a multi-tenant workflow platform and an async job orchestration service.';
+              else result[String(f.idx)] = 'unexpected hidden field';
+            });
+          } else if (userMsg.includes('\u6570\u636e\u5e93\u8fc1\u79fb\u7b56\u7565')) {
+            result = {};
+            parseFields(userMsg).forEach(f => {
+              if (f.label.indexOf('\u6570\u636e\u5e93\u8fc1\u79fb\u7b56\u7565') >= 0) result[String(f.idx)] = 'I planned a PostgreSQL migration with shadow tables, dual-write validation, rollback scripts, and post-launch latency/error dashboards.';
+              else result[String(f.idx)] = 'unexpected hidden field';
+            });
+          } else if (userMsg.includes('agentic coding')) {
+            result = {};
+            parseFields(userMsg).forEach(f => {
+              if (f.label.indexOf('agentic coding') >= 0) result[String(f.idx)] = userMsg.includes('Claude Code,Cursor') ? 'Claude Code,Cursor' : '1Tb5,xpHs';
+              else result[String(f.idx)] = '';
+            });
+          } else if (userMsg.includes('\u6700\u5e38\u7528\u7684 IDE')) {
+            result = {};
+            parseFields(userMsg).forEach(f => {
+              if (f.label.indexOf('IDE') >= 0) result[String(f.idx)] = 'Cursor';
+              else if (f.label.indexOf('\u5f00\u53d1\u73af\u5883') >= 0) result[String(f.idx)] = 'macOS,Linux';
+              else result[String(f.idx)] = '';
+            });
+          } else if (userMsg.includes('Bulk Field')) {
+            bulkMockCalls++;
+            bulkMockActive++;
+            bulkMockMaxActive = Math.max(bulkMockMaxActive, bulkMockActive);
+            try {
+              await wait(250);
+              result = {};
+              parseFields(userMsg).forEach(f => {
+                const m = /Bulk Field (\d+)/.exec(f.label);
+                result[String(f.idx)] = m ? 'bulk-' + m[1] : 'bulk';
+              });
+            } finally {
+              bulkMockActive--;
+            }
           } else if (userMsg.includes('Username')) {
             result = {};
             parseFields(userMsg).forEach(f => {
@@ -662,7 +797,10 @@ function parseSurveyQuestions(userMessage) {
           const body = JSON.parse((opts && opts.body) || '{}');
           const result = {};
           (body.fields || []).forEach((field, idx) => {
+            const label = String(field.label || field.questionText || field.question || '');
             if (body.surveyMode) result[String(idx)] = surveyAnswer(field);
+            else if (label.indexOf('Web 后端语言') >= 0) result[String(idx)] = 'Node.js/NestJS and Ruby on Rails; complex projects include a multi-tenant workflow platform and an async job orchestration service.';
+            else if (label.indexOf('数据库迁移策略') >= 0) result[String(idx)] = 'I planned a PostgreSQL migration with shadow tables, dual-write validation, rollback scripts, and post-launch latency/error dashboards.';
             else result[String(idx)] = idx === 0 ? '13800138000' : 'test note';
           });
           return new Response(JSON.stringify({ ok: true, result, usage: body.license_key ? undefined : 1, pro: !!body.license_key }), {
@@ -793,6 +931,51 @@ function parseSurveyQuestions(userMessage) {
     ok('extension update inherits provider config and license state',
       inheritedConfig.custom && inheritedConfig.custom.apiEndpoint === 'https://relay.example.com/v1/chat/completions' && inheritedConfig.custom.apiModel === 'relay-updated-model' && inheritedConfig.custom.apiKey === 'sk-legacy-sync' && inheritedConfig.localApiKey === 'sk-legacy-sync' && inheritedConfig.syncApiKey === '' && inheritedConfig.licenseActive === true && inheritedConfig.licenseKey === 'TEST-PRO-KEY' && inheritedConfig.aiTotalUsage === 3,
       JSON.stringify(inheritedConfig));
+
+    await serviceWorker.evaluate(async () => {
+      const profile = {};
+      for (let i = 0; i < 105; i++) profile['custom_' + i] = 'value_' + i;
+      await new Promise((resolve) => {
+        chrome.storage.local.set({ profile: profile, apiKey: 'sk-verify-mock' }, () => {
+          chrome.storage.sync.set({
+            licenseActive: true,
+            licenseKey: 'TEST-PRO-KEY',
+            apiProvider: 'deepseek',
+            apiEndpoint: 'https://api.deepseek.com/chat/completions',
+            apiModel: 'deepseek-v4-flash',
+          }, resolve);
+        });
+      });
+    });
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    const customProfileUi = await page.evaluate(() => {
+      const list = document.querySelector('#customFields');
+      const style = window.getComputedStyle(list);
+      return {
+        rows: document.querySelectorAll('#customFields .custom-row').length,
+        quota: document.querySelector('#customQuotaText') ? document.querySelector('#customQuotaText').textContent : '',
+        addDisabled: document.querySelector('#addCustomBtn') ? document.querySelector('#addCustomBtn').disabled : false,
+        overflowY: style.overflowY,
+        maxHeight: style.maxHeight,
+        scrollable: list.scrollHeight > list.clientHeight,
+      };
+    });
+    ok(
+      'options custom profile caps pro fields at 100 and uses internal scroll',
+      customProfileUi.rows === 100 &&
+        /100 \/ 100/.test(customProfileUi.quota) &&
+        customProfileUi.addDisabled === true &&
+        customProfileUi.overflowY === 'auto' &&
+        customProfileUi.maxHeight !== 'none' &&
+        customProfileUi.scrollable === true,
+      JSON.stringify(customProfileUi)
+    );
+    await page.click('#saveBtn');
+    await wait(500);
+    const savedCustomProfileCap = await serviceWorker.evaluate(async () => new Promise((resolve) => chrome.storage.local.get(['profile'], resolve)));
+    const savedCustomCount = Object.keys(savedCustomProfileCap.profile || {}).filter((k) => k.indexOf('custom_') === 0).length;
+    ok('options save trims custom profile fields to 100', savedCustomCount === 100, JSON.stringify({ savedCustomCount }));
 
     // Seed storage from a real extension page.
     await page.goto('chrome-extension://' + extId + '/options/options.html');
@@ -1089,6 +1272,62 @@ function parseSurveyQuestions(userMessage) {
       consumes: globalThis.__affDirectUsageConsumes || 0,
     }));
     ok('custom api pro entitlement cache avoids repeated direct-usage calls', cachedCustomRecommendPreview.values.join(',') === '19900001111,compat relay note' && directUsageStatsAfterSecondCustomRecommend.calls === directUsageCallsAfterFirstCustomRecommend && directUsageStatsAfterSecondCustomRecommend.consumes === 0, JSON.stringify({ first: directUsageStats, second: directUsageStatsAfterSecondCustomRecommend, preview: cachedCustomRecommendPreview }));
+
+    bulkMockCalls = 0;
+    bulkMockActive = 0;
+    bulkMockMaxActive = 0;
+    await serviceWorker.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.local.set({ profile: {}, apiKey: 'sk-verify-mock' }, () => {
+          chrome.storage.sync.set({
+            enabled: true,
+            previewMode: true,
+            aiRecommend: true,
+            learningMode: false,
+            licenseActive: true,
+            licenseKey: 'TEST-PRO-KEY',
+            apiProvider: 'custom',
+            apiEndpoint: mockEndpoint,
+            apiModel: 'bulk-model',
+            aiTotalUsage: 0,
+          }, resolve);
+        });
+      });
+    }, mockEndpoint);
+    await page.goto('http://127.0.0.1:' + port + '/many-fields');
+    await page.waitForSelector('#manyFieldsForm #bulk0', { timeout: 5000 });
+    await page.locator('#bulk0').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForFunction(() => document.querySelectorAll('.aff-preview-item').length === 18, { timeout: 10000 });
+    const manyFieldPreview = await page.evaluate(() => ({
+      count: document.querySelectorAll('.aff-preview-item').length,
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    ok(
+      'large ai recommend form is split into merged preview values',
+      manyFieldPreview.count === 18 &&
+        manyFieldPreview.values[0] === 'bulk-0' &&
+        manyFieldPreview.values[8] === 'bulk-8' &&
+        manyFieldPreview.values[17] === 'bulk-17',
+      JSON.stringify(manyFieldPreview)
+    );
+    await page.click('#aff-confirm');
+    await wait(400);
+    const manyFieldFilled = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('#manyFieldsForm input')).map((input) => input.value)
+    );
+    ok(
+      'large ai recommend merged chunks fill original fields in order',
+      manyFieldFilled.length === 18 && manyFieldFilled.every((value, idx) => value === 'bulk-' + idx),
+      JSON.stringify(manyFieldFilled)
+    );
+    ok(
+      'large ai recommend uses concurrent chunks',
+      bulkMockCalls === 3 && bulkMockMaxActive > 1,
+      JSON.stringify({ calls: bulkMockCalls, maxActive: bulkMockMaxActive })
+    );
+
     await page.goto('chrome-extension://' + extId + '/options/options.html');
     await page.waitForSelector('#apiProvider', { timeout: 8000 });
     await page.evaluate(async (args) => {
@@ -1124,7 +1363,7 @@ function parseSurveyQuestions(userMessage) {
     ok('custom api without pro falls back to profile matching', /Pro|pro_required/.test(customQuotaFallback.toast) && customQuotaFallback.values.join(',') === '19900001111', JSON.stringify(customQuotaFallback));
     await page.goto('chrome-extension://' + extId + '/options/options.html');
     await page.waitForSelector('#apiProvider', { timeout: 8000 });
-    await page.evaluate(async (mockEndpoint) => {
+    await serviceWorker.evaluate(async (mockEndpoint) => {
       await new Promise((resolve) => {
         chrome.storage.sync.set({
           enabled: true,
@@ -1180,6 +1419,360 @@ function parseSurveyQuestions(userMessage) {
       filled3.lang.join(',') === 'zh,en' &&
       filled3.note === 'plaintext {note} with } brace',
       JSON.stringify(filled3));
+
+    await page.goto('http://127.0.0.1:' + port + '/jsjform');
+    await page.waitForSelector('#jsjForm textarea[name="field_29"]', { timeout: 5000 });
+    await page.locator('#jsjForm textarea[name="field_29"]').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const jsjPreview = await page.evaluate(() => ({
+      count: document.querySelectorAll('.aff-preview-item').length,
+      labels: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.textContent),
+      labelTitles: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.getAttribute('title') || ''),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    ok(
+      'jsj long textarea label summarized and hidden textarea ignored',
+      jsjPreview.count === 1 &&
+        jsjPreview.labels[0].indexOf('Web \u540e\u7aef\u8bed\u8a00') >= 0 &&
+        jsjPreview.labels[0].length < jsjPreview.labelTitles[0].length &&
+        jsjPreview.labelTitles[0].indexOf('1-2 \u4e2a') >= 0 &&
+        jsjPreview.values[0].indexOf('Node.js/NestJS') >= 0,
+      JSON.stringify(jsjPreview)
+    );
+    await page.click('#aff-confirm');
+    await wait(300);
+    const jsjFilled = await page.evaluate(() => ({
+      answer: document.querySelector('#jsjForm textarea[name="field_29"]').value,
+      hidden: document.querySelector('textarea[name="hiddenTextarea"]').value,
+    }));
+    ok(
+      'jsj long textarea filled without touching hidden textarea',
+      jsjFilled.answer.indexOf('multi-tenant workflow') >= 0 && jsjFilled.hidden === '',
+      JSON.stringify(jsjFilled)
+    );
+
+    await page.goto('http://127.0.0.1:' + port + '/generic-long-field');
+    await page.waitForSelector('#genericLongForm textarea[name="migration_case"]', { timeout: 5000 });
+    await page.locator('#genericLongForm textarea[name="migration_case"]').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const genericLongPreview = await page.evaluate(() => ({
+      count: document.querySelectorAll('.aff-preview-item').length,
+      labels: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.textContent),
+      labelTitles: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.getAttribute('title') || ''),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    ok(
+      'generic preceding long label summarized without platform classes',
+      genericLongPreview.count === 1 &&
+        genericLongPreview.labels[0].indexOf('\u6570\u636e\u5e93\u8fc1\u79fb\u7b56\u7565') >= 0 &&
+        genericLongPreview.labels[0].length < genericLongPreview.labelTitles[0].length &&
+        genericLongPreview.values[0].indexOf('PostgreSQL migration') >= 0,
+      JSON.stringify(genericLongPreview)
+    );
+    await page.click('#aff-confirm');
+    await wait(300);
+    const genericLongFilled = await page.evaluate(() => ({
+      answer: document.querySelector('#genericLongForm textarea[name="migration_case"]').value,
+      hidden: document.querySelector('#genericLongForm textarea[name="hiddenTextarea"]').value,
+    }));
+    ok(
+      'generic preceding long label field filled without touching hidden textarea',
+      genericLongFilled.answer.indexOf('dual-write validation') >= 0 && genericLongFilled.hidden === '',
+      JSON.stringify(genericLongFilled)
+    );
+
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.local.set({
+          profile: { '\u6700\u64c5\u957f\u7684 Web \u540e\u7aef\u8bed\u8a00\u548c\u6846\u67b6\u3001\u9879\u76ee\u7ecf\u5386': 'old learned answer' },
+          apiKey: 'sk-verify-mock',
+        }, () => {
+          chrome.storage.sync.set({
+            enabled: true,
+            previewMode: true,
+            aiRecommend: true,
+            learningMode: true,
+            licenseActive: true,
+            licenseKey: 'TEST-PRO-KEY',
+            apiProvider: 'deepseek',
+            apiEndpoint: mockEndpoint,
+            apiModel: 'deepseek-v4-flash',
+            aiTotalUsage: 0,
+          }, resolve);
+        });
+      });
+    }, mockEndpoint);
+    await page.goto('http://127.0.0.1:' + port + '/jsjform');
+    await page.waitForSelector('#jsjForm textarea[name="field_29"]', { timeout: 5000 });
+    await page.locator('#jsjForm textarea[name="field_29"]').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.click('#aff-confirm');
+    await wait(700);
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    const aiLearningUpdate = await page.evaluate(async () => new Promise((resolve) => chrome.storage.local.get(['profile'], resolve)));
+    ok(
+      'learning updates existing value after AI content changes',
+      aiLearningUpdate.profile &&
+        aiLearningUpdate.profile['\u6700\u64c5\u957f\u7684 Web \u540e\u7aef\u8bed\u8a00\u548c\u6846\u67b6\u3001\u9879\u76ee\u7ecf\u5386'] &&
+        aiLearningUpdate.profile['\u6700\u64c5\u957f\u7684 Web \u540e\u7aef\u8bed\u8a00\u548c\u6846\u67b6\u3001\u9879\u76ee\u7ecf\u5386'].indexOf('multi-tenant workflow') >= 0,
+      JSON.stringify(aiLearningUpdate)
+    );
+
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async () => {
+      await new Promise((resolve) => {
+        chrome.storage.local.set({ profile: {} }, () => {
+          chrome.storage.sync.set({
+            enabled: true,
+            previewMode: true,
+            aiRecommend: false,
+            learningMode: true,
+            licenseActive: true,
+            licenseKey: 'TEST-PRO-KEY',
+            aiTotalUsage: 0,
+          }, resolve);
+        });
+      });
+    });
+    const manualMigrationAnswer = 'Manual update: migrated customer tables with backfill batches, validation queries, rollback switches, and p95 latency monitoring.';
+    await page.goto('http://127.0.0.1:' + port + '/generic-long-field');
+    await page.waitForSelector('#genericLongForm textarea[name="migration_case"]', { timeout: 5000 });
+    await page.locator('#genericLongForm textarea[name="migration_case"]').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.fill('#genericLongForm textarea[name="migration_case"]', manualMigrationAnswer);
+    await wait(700);
+    const manualLearningBeforeBlur = await serviceWorker.evaluate(async () => new Promise((resolve) => chrome.storage.local.get(['profile'], resolve)));
+    ok(
+      'learning does not update text field while it is still focused',
+      !manualLearningBeforeBlur.profile ||
+        manualLearningBeforeBlur.profile['\u4e00\u6b21\u4f60\u4e3b\u5bfc\u7684\u6570\u636e\u5e93\u8fc1\u79fb\u7b56\u7565'] === undefined,
+      JSON.stringify(manualLearningBeforeBlur)
+    );
+    await page.evaluate(() => {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    });
+    await wait(300);
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    const manualLearningUpdate = await page.evaluate(async () => new Promise((resolve) => chrome.storage.local.get(['profile'], resolve)));
+    ok(
+      'learning updates text field after blur',
+      manualLearningUpdate.profile &&
+        manualLearningUpdate.profile['\u4e00\u6b21\u4f60\u4e3b\u5bfc\u7684\u6570\u636e\u5e93\u8fc1\u79fb\u7b56\u7565'] === manualMigrationAnswer,
+      JSON.stringify(manualLearningUpdate)
+    );
+
+    const agenticToolsKey = '\u4f60\u4f7f\u7528\u8fc7\u4ee5\u4e0b\u54ea\u4e9b agentic coding \u5de5\u5177?(可多选)';
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.local.set({ profile: {}, apiKey: 'sk-verify-mock' }, () => {
+          chrome.storage.sync.set({
+            enabled: true,
+            previewMode: true,
+            aiRecommend: false,
+            learningMode: true,
+            licenseActive: true,
+            licenseKey: 'TEST-PRO-KEY',
+            apiProvider: 'deepseek',
+            apiEndpoint: mockEndpoint,
+            apiModel: 'deepseek-v4-flash',
+            aiTotalUsage: 0,
+          }, resolve);
+        });
+      });
+    }, mockEndpoint);
+    await page.goto('http://127.0.0.1:' + port + '/agentic-tools');
+    await page.waitForSelector('#agenticToolsForm #toolClaude', { timeout: 5000 });
+    await page.locator('#toolClaude').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.check('#toolClaude');
+    await page.check('#toolCursor');
+    await wait(900);
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    const manualChoiceLearning = await page.evaluate(async () => new Promise((resolve) => chrome.storage.local.get(['profile'], resolve)));
+    ok(
+      'learning stores checkbox labels instead of coded values from input events',
+      manualChoiceLearning.profile &&
+        manualChoiceLearning.profile[agenticToolsKey] === 'Claude Code,Cursor（Agent 模式）' &&
+        JSON.stringify(manualChoiceLearning.profile).indexOf('1Tb5') === -1 &&
+        JSON.stringify(manualChoiceLearning.profile).indexOf('xpHs') === -1,
+      JSON.stringify(manualChoiceLearning)
+    );
+
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.local.set({ profile: {}, apiKey: 'sk-verify-mock' }, () => {
+          chrome.storage.sync.set({
+            enabled: true,
+            previewMode: true,
+            aiRecommend: false,
+            learningMode: true,
+            licenseActive: true,
+            licenseKey: 'TEST-PRO-KEY',
+            apiProvider: 'deepseek',
+            apiEndpoint: mockEndpoint,
+            apiModel: 'deepseek-v4-flash',
+            aiTotalUsage: 0,
+          }, resolve);
+        });
+      });
+    }, mockEndpoint);
+    await page.goto('http://127.0.0.1:' + port + '/agentic-tools');
+    await page.waitForSelector('#agenticToolsForm #toolClaude', { timeout: 5000 });
+    await page.locator('#toolClaude').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.click('#aff-confirm');
+    await wait(700);
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    const aiChoiceLearning = await page.evaluate(async () => new Promise((resolve) => chrome.storage.local.get(['profile'], resolve)));
+    ok(
+      'learning maps AI checkbox coded values back to option labels',
+      aiChoiceLearning.profile &&
+        aiChoiceLearning.profile[agenticToolsKey] === 'Claude Code,Codex' &&
+        JSON.stringify(aiChoiceLearning.profile).indexOf('1Tb5') === -1 &&
+        JSON.stringify(aiChoiceLearning.profile).indexOf('xpHs') === -1,
+      JSON.stringify(aiChoiceLearning)
+    );
+
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async (args) => {
+      const { mockEndpoint, agenticToolsKey } = args;
+      await new Promise((resolve) => {
+        chrome.storage.local.set({
+          profile: { [agenticToolsKey]: 'Claude Code,Cursor' },
+          apiKey: 'sk-verify-mock',
+        }, () => {
+          chrome.storage.sync.set({
+            enabled: true,
+            previewMode: true,
+            aiRecommend: false,
+            learningMode: false,
+            licenseActive: true,
+            licenseKey: 'TEST-PRO-KEY',
+            apiProvider: 'deepseek',
+            apiEndpoint: mockEndpoint,
+            apiModel: 'deepseek-v4-flash',
+            aiTotalUsage: 0,
+          }, resolve);
+        });
+      });
+    }, { mockEndpoint, agenticToolsKey });
+    await page.goto('http://127.0.0.1:' + port + '/agentic-tools');
+    await page.waitForSelector('#agenticToolsForm #toolClaude', { timeout: 5000 });
+    await page.locator('#toolClaude').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.click('#aff-confirm');
+    await wait(300);
+    const existingChoiceProfileFilled = await page.evaluate(() => ({
+      claude: document.querySelector('#toolClaude').checked,
+      cursor: document.querySelector('#toolCursor').checked,
+      codex: document.querySelector('#toolCodex').checked,
+    }));
+    ok(
+      'existing checkbox profile labels are checked on encoded options',
+      existingChoiceProfileFilled.claude === true &&
+        existingChoiceProfileFilled.cursor === true &&
+        existingChoiceProfileFilled.codex === false,
+      JSON.stringify(existingChoiceProfileFilled)
+    );
+
+    const favoriteIdeKey = '\u4f60\u6700\u5e38\u7528\u7684 IDE \u662f\u4ec0\u4e48\uff1f';
+    const devEnvsKey = '\u4f60\u5e38\u7528\u7684\u5f00\u53d1\u73af\u5883\u6709\u54ea\u4e9b\uff1f';
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async (args) => {
+      const { mockEndpoint, favoriteIdeKey, devEnvsKey } = args;
+      await new Promise((resolve) => {
+        chrome.storage.local.set({
+          profile: {
+            [favoriteIdeKey]: 'Cursor',
+            [devEnvsKey]: 'macOS,Linux',
+          },
+          apiKey: 'sk-verify-mock',
+        }, () => {
+          chrome.storage.sync.set({
+            enabled: true,
+            previewMode: true,
+            aiRecommend: false,
+            learningMode: false,
+            licenseActive: true,
+            licenseKey: 'TEST-PRO-KEY',
+            apiProvider: 'deepseek',
+            apiEndpoint: mockEndpoint,
+            apiModel: 'deepseek-v4-flash',
+            aiTotalUsage: 0,
+          }, resolve);
+        });
+      });
+    }, { mockEndpoint, favoriteIdeKey, devEnvsKey });
+    await page.goto('http://127.0.0.1:' + port + '/encoded-selects');
+    await page.waitForSelector('#encodedSelectForm #favoriteIde', { timeout: 5000 });
+    await page.locator('#favoriteIde').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.click('#aff-confirm');
+    await wait(300);
+    const existingSelectProfileFilled = await page.evaluate(() => ({
+      favorite: document.querySelector('#favoriteIde').value,
+      envs: Array.from(document.querySelector('#devEnvs').selectedOptions).map(o => o.value).join(','),
+    }));
+    ok(
+      'existing select profile labels select encoded option values',
+      existingSelectProfileFilled.favorite === 'c2' &&
+        existingSelectProfileFilled.envs === 'm1,l3',
+      JSON.stringify(existingSelectProfileFilled)
+    );
+
+    await serviceWorker.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.local.set({
+          profile: {
+            username: 'lucas',
+            loginPassword: 'S3cret!42',
+            apiToken: 'tok_local_9f3a',
+            admin_token: 'aff_admin_should_not_leak',
+          },
+          apiKey: 'sk-verify-mock',
+        }, () => {
+          chrome.storage.sync.set({
+            enabled: true,
+            previewMode: true,
+            aiRecommend: false,
+            learningMode: false,
+            licenseActive: true,
+            licenseKey: 'TEST-PRO-KEY',
+            apiProvider: 'deepseek',
+            apiEndpoint: mockEndpoint,
+            apiModel: 'deepseek-v4-flash',
+            aiTotalUsage: 0,
+          }, resolve);
+        });
+      });
+    }, mockEndpoint);
 
     await page.goto('http://127.0.0.1:' + port + '/sensitive');
     await page.waitForSelector('#sensitiveForm', { timeout: 5000 });

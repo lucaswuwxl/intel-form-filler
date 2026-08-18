@@ -43,7 +43,10 @@ document.addEventListener('DOMContentLoaded', () => {
       var aiQ = document.getElementById('aiQuotaText');
       if (aiQ) aiQ.textContent = data.licenseActive ? '不限' : ((data.aiTotalUsage || 0) + ' / 10');
       var cq = document.getElementById('customQuotaText');
-      if (cq) cq.textContent = data.licenseActive ? '不限' : (Math.min(data.customFieldCount || 0, 5) + ' / 5');
+      if (cq) {
+        var customLimit = data.customFieldLimit || (data.licenseActive ? 100 : 5);
+        cq.textContent = Math.min(data.customFieldCount || 0, customLimit) + ' / ' + customLimit;
+      }
     });
 
     chrome.storage.sync.get(['apiEndpoint'], (d2) => {
