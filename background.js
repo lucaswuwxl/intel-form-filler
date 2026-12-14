@@ -354,12 +354,61 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
 });
 
+// 触发智能入口时先确认“选中文字”在哪个框架里。
+// 选中内容在 iframe 里时，顶层页面拿不到选区，会误判成“没有选中/没有表单”，
+// 所以这里把子框架里的选中文字取出来，交给顶层页面渲染预览（子框架里的预览会被裁切）。
+async function findFrameWithSelection(tabId) {
+  if (!chrome.scripting || !chrome.scripting.executeScript) return null;
+  try {
+    const frames = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => {
+        try {
+          const sel = window.getSelection ? window.getSelection() : null;
+          const text = sel ? String(sel.toString() || '').replace(/\s+/g, ' ').trim() : '';
+          return text ? text.slice(0, 6000) : '';
+        } catch (e) {
+          return '';
+        }
+      },
+    });
+    let best = null;
+    (frames || []).forEach(function(frame) {
+      const text = frame && typeof frame.result === 'string' ? frame.result : '';
+      if (text && (!best || text.length > best.text.length)) best = { frameId: frame.frameId, text };
+    });
+    return best;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function dispatchSmartTrigger(tabId, source) {
+  const selection = await findFrameWithSelection(tabId);
+  if (selection && selection.frameId !== 0) {
+    chrome.tabs.sendMessage(
+      tabId,
+      { type: 'triggerAskSelection', selectionText: selection.text },
+      { frameId: 0 },
+      function() { if (chrome.runtime.lastError) {} }
+    );
+    return;
+  }
+  const options = source === 'shortcut' ? { frameId: 0 } : undefined;
+  chrome.tabs.sendMessage(tabId, { type: 'triggerFill', source }, options, function() {
+    if (chrome.runtime.lastError && options) {
+      // 顶层框架没有内容脚本时退回广播，保持旧行为
+      chrome.tabs.sendMessage(tabId, { type: 'triggerFill', source }, function() { if (chrome.runtime.lastError) {} });
+    }
+  });
+}
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === 'openSettings') {
     chrome.runtime.openOptionsPage();
   }
   if (info.menuItemId === 'aiFill' && tab && tab.id != null) {
-    chrome.tabs.sendMessage(tab.id, { type: 'triggerFill', source: 'contextMenu' }, function() { if (chrome.runtime.lastError) {} });
+    dispatchSmartTrigger(tab.id, 'contextMenu').catch(function() {});
   }
 });
 
@@ -376,7 +425,7 @@ chrome.commands.onCommand.addListener((command) => {
   if (command === 'ai-fill') {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       if (tabs[0]) {
-        chrome.tabs.sendMessage(tabs[0].id, { type: 'triggerFill', source: 'shortcut' }, function() { if (chrome.runtime.lastError) {} });
+        dispatchSmartTrigger(tabs[0].id, 'shortcut').catch(function() {});
       }
     });
   }

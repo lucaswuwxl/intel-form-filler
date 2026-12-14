@@ -1130,6 +1130,25 @@ function triggerGlow(form) {
     return document.body;
   }
 
+  // div 布局的表单（很多 SPA 站点没有 <form>）：用输入框自己找容器，别直接当成“没有表单”
+  function findFallbackFormContainer() {
+    var candidates = [];
+    try {
+      document.querySelectorAll(FIELD_SELECTOR).forEach(function(el) {
+        if (candidates.length >= 12) return;
+        if (el.disabled || el.readOnly) return;
+        if (isElementActuallyVisible(el)) candidates.push(el);
+      });
+    } catch (e) {}
+    if (candidates.length < 2) return null;
+    var anchor = document.activeElement && isFillableElement(document.activeElement)
+      ? document.activeElement
+      : candidates[0];
+    var container = findFormContainer(anchor);
+    if (!container) return null;
+    return container.querySelectorAll(FIELD_SELECTOR).length >= 2 ? container : null;
+  }
+
   var inlineSuggestTimer = null;
   var inlineSuggestSeq = 0;
   var inlineSuggestTarget = null;
@@ -1698,7 +1717,17 @@ function triggerGlow(form) {
     } catch (e) {
       text = '';
     }
-    return text;
+    if (text) return text;
+    // 输入框/文本域里的选区不进 window.getSelection，单独兜一次
+    try {
+      var active = document.activeElement;
+      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+        var start = typeof active.selectionStart === 'number' ? active.selectionStart : -1;
+        var end = typeof active.selectionEnd === 'number' ? active.selectionEnd : -1;
+        if (start >= 0 && end > start) text = String(active.value || '').slice(start, end).trim();
+      }
+    } catch (e) {}
+    return String(text || '').trim();
   }
 
   function collapsePreviewText(text, maxLen) {
@@ -1858,11 +1887,15 @@ function triggerGlow(form) {
     return html || '<p class="aff-md-p"></p>';
   }
 
-  function showAskPreview(selectionText, answer) {
+  function showAskPreview(selectionText, answer, options) {
     return new Promise(function(resolve) {
+      var opts = options || {};
+      var composerMode = !!opts.composer;
       var overlay = document.createElement('div');
       overlay.className = 'aff-preview-overlay aff-ask-overlay';
-      var renderedAnswer = renderAskMarkdown(answer);
+      var renderedAnswer = answer
+        ? renderAskMarkdown(answer)
+        : (composerMode ? '<p class="aff-md-p">在下面的输入框里写下要问的内容，点「提问」即可获得 AI 回答。</p>' : '');
       overlay.innerHTML = '<div class="aff-preview aff-ask-preview">' +
         '<h3><span class="aff-drag-grip">\u283f</span>\u968f\u5904\u95ee</h3>' +
         '<div class="aff-preview-item aff-ask-item">' +
@@ -1877,7 +1910,7 @@ function triggerGlow(form) {
         '</div>' +
         '<div class="aff-preview-actions">' +
           '<button id="aff-cancel">\u5173\u95ed</button>' +
-          '<button id="aff-reanswer">\u91cd\u7b54</button>' +
+          '<button id="aff-reanswer">' + (composerMode ? '\u63d0\u95ee' : '\u91cd\u7b54') + '</button>' +
           '<button id="aff-confirm" class="aff-primary">\u590d\u5236\u56de\u7b54</button>' +
         '</div>' +
       '</div>';
@@ -1900,8 +1933,15 @@ function triggerGlow(form) {
       var answerEl = overlay.querySelector('.aff-ask-answer');
       var reanswerBtn = overlay.querySelector('#aff-reanswer');
       var copyAnswerBtn = overlay.querySelector('#aff-confirm');
+      if (composerMode) {
+        questionEl.placeholder = '输入要问的问题，例如：把这段需求整理成三条验收标准';
+      }
       overlay.querySelector('#aff-cancel').onclick = function() { close(false); };
       overlay.querySelector('#aff-confirm').onclick = function() {
+        if (!String(currentAnswer || '').trim()) {
+          showToast('\u8fd8\u6ca1\u6709 AI \u56de\u7b54', true);
+          return;
+        }
         navigator.clipboard.writeText(currentAnswer).catch(function() {});
         showToast('\u5df2\u590d\u5236 AI \u56de\u7b54');
       };
@@ -1948,8 +1988,13 @@ function triggerGlow(form) {
       answerEl.addEventListener('click', function(e) {
         e.stopPropagation();
         e.preventDefault();
+        if (!String(currentAnswer || '').trim()) return;
         showFullTextPopup(currentAnswer, { title: 'AI \u56de\u7b54', markdown: true });
       });
+      if (composerMode) {
+        try { questionEl.focus(); } catch (e) {}
+        setTimeout(function() { try { questionEl.focus(); } catch (e) {} }, 30);
+      }
     });
   }
 
@@ -2618,6 +2663,14 @@ function showToast(msg, isError) {
         sendResponse({ ok: true, mode: 'ask' });
         return;
       }
+      if (window.top !== window) {
+        // 子框架只在自身确实有表单时接手填充，否则静默退出：
+        // 选区在 iframe 里时由后台转给顶层页面处理，子框架不该弹“没检测到表单”
+        if (!activeForm && !document.querySelector('form') && !findFallbackFormContainer()) {
+          sendResponse({ ok: true, ignored: true });
+          return;
+        }
+      }
       if (msg.source === 'contextMenu') {
         var rightClicked = lastRightClickedField;
         if (!rightClicked || !isFillableElement(rightClicked)) {
@@ -2625,7 +2678,7 @@ function showToast(msg, isError) {
           rightClicked = activeEl && activeEl.closest ? activeEl.closest(FIELD_SELECTOR) : null;
         }
         if (!rightClicked || !isFillableElement(rightClicked)) {
-          showToast('请先右键点击需要填充的输入框', true);
+          showToast('\u8fd9\u91cc\u6ca1\u6709\u53ef\u586b\u5199\u7684\u8f93\u5165\u6846\uff1b\u60f3\u968f\u5904\u95ee\uff0c\u5148\u9009\u4e2d\u6587\u5b57\u518d\u53f3\u952e', true);
           sendResponse({ ok: false });
           return;
         }
@@ -2644,10 +2697,11 @@ function showToast(msg, isError) {
         sendResponse({ ok: true });
         return;
       }
-      var form = activeForm || document.querySelector('form');
+      var form = activeForm || document.querySelector('form') || findFallbackFormContainer();
       if (!form) {
-        showToast('未检测到表单，请先点击表单区域', true);
-        sendResponse({ ok: false });
+        // 没有表单不是错误：随处问本来就是“任意页面都能用”，直接开输入态让用户提问
+        showAskPreview('', '', { composer: true }).catch(function() {});
+        sendResponse({ ok: true, mode: 'ask' });
         return;
       }
       var btn = currentBtn;

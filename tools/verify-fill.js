@@ -160,6 +160,15 @@ const PAGE_ASK_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8
 </article>
 </body></html>`;
 
+const PAGE_ASK_FRAME_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>Ask In Frame</title></head>
+<body>
+<article><p>外层页面只有说明文字，没有表单。</p></article>
+<iframe id="askFrame" src="/ask-inner" style="width:100%;height:160px;border:1px solid #ccc"></iframe>
+</body></html>`;
+
+const PAGE_ASK_INNER_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Inner</title></head>
+<body><p id="frameText">Explain why input validation matters for user registration forms.</p></body></html>`;
+
 const PAGE6_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>满意度问卷</title></head>
 <body>
 <form id="surveyForm" class="survey-form">
@@ -507,6 +516,16 @@ function parseSurveyQuestions(userMessage) {
     if (u.pathname === '/ask') {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(PAGE_ASK_HTML);
+      return;
+    }
+    if (u.pathname === '/ask-frame') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE_ASK_FRAME_HTML);
+      return;
+    }
+    if (u.pathname === '/ask-inner') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE_ASK_INNER_HTML);
       return;
     }
     if (u.pathname === '/survey') {
@@ -1229,6 +1248,77 @@ function parseSurveyQuestions(userMessage) {
     await page.click('#aff-cancel');
     await wait(200);
 
+    // 没有表单、也没有选中文字时：不该再提示“未检测到表单”，而是直接进入随处问输入态
+    await page.goto('http://127.0.0.1:' + port + '/ask');
+    await page.waitForSelector('#askText', { timeout: 5000 });
+    await page.evaluate(() => {
+      window.getSelection().removeAllRanges();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    });
+    const composerTrigger = await serviceWorker.evaluate(() => new Promise((resolve) => {
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        chrome.tabs.sendMessage(tabs[0].id, { type: 'triggerFill', source: 'shortcut' }, (resp) => resolve(resp || null));
+      });
+    }));
+    await page.waitForSelector('.aff-ask-question', { timeout: 5000 });
+    const composerState = await page.evaluate(() => ({
+      placeholder: document.querySelector('.aff-ask-question') ? document.querySelector('.aff-ask-question').placeholder : '',
+      actionLabel: document.querySelector('#aff-reanswer') ? document.querySelector('#aff-reanswer').textContent : '',
+      hint: document.querySelector('.aff-ask-answer') ? document.querySelector('.aff-ask-answer').textContent : '',
+      toasts: Array.from(document.querySelectorAll('.aff-toast')).map((t) => t.textContent),
+      focused: document.activeElement === document.querySelector('.aff-ask-question'),
+    }));
+    ok('page without form opens ask composer instead of a form error',
+      composerTrigger && composerTrigger.mode === 'ask' &&
+        composerState.placeholder.indexOf('输入要问的问题') === 0 &&
+        composerState.actionLabel === '提问' &&
+        !composerState.toasts.some((t) => t.indexOf('未检测到表单') >= 0),
+      JSON.stringify({ trigger: composerTrigger, ...composerState }));
+    await page.fill('.aff-ask-question', 'Why does input validation matter?');
+    await page.click('#aff-reanswer');
+    await page.waitForFunction(() => {
+      const a = document.querySelector('.aff-ask-answer');
+      return a && a.textContent.indexOf('prevents bad data') >= 0;
+    }, { timeout: 10000 });
+    ok('ask composer answers a typed question', true);
+    await page.click('#aff-cancel');
+    await wait(200);
+
+    // 选中文字在 iframe 里：后台把文字交给顶层页面展示，不能误报“未检测到表单”
+    await page.goto('http://127.0.0.1:' + port + '/ask-frame');
+    await page.waitForSelector('#askFrame', { timeout: 5000 });
+    await wait(500);
+    const frameSelected = await page.evaluate(() => {
+      const doc = document.querySelector('#askFrame').contentDocument;
+      const el = doc.querySelector('#frameText');
+      const range = doc.createRange();
+      range.selectNodeContents(el);
+      const sel = doc.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return sel.toString();
+    });
+    ok('iframe text selected', frameSelected.indexOf('input validation') >= 0, frameSelected);
+    await serviceWorker.evaluate(async () => {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      await dispatchSmartTrigger(tabs[0].id, 'shortcut');
+    });
+    await page.waitForSelector('.aff-ask-answer', { timeout: 15000 });
+    const frameAskState = await page.evaluate(() => ({
+      question: document.querySelector('.aff-ask-question') ? document.querySelector('.aff-ask-question').value : '',
+      answer: document.querySelector('.aff-ask-answer') ? document.querySelector('.aff-ask-answer').textContent : '',
+      toasts: Array.from(document.querySelectorAll('.aff-toast')).map((t) => t.textContent),
+      overlayInIframe: !!document.querySelector('#askFrame').contentDocument.querySelector('.aff-preview-overlay'),
+    }));
+    ok('selection inside iframe is asked on the top page',
+      frameAskState.question.indexOf('input validation') >= 0 &&
+        frameAskState.answer.indexOf('prevents bad data') >= 0 &&
+        !frameAskState.overlayInIframe &&
+        !frameAskState.toasts.some((t) => t.indexOf('未检测到表单') >= 0),
+      JSON.stringify(frameAskState));
+    await page.click('#aff-cancel');
+    await wait(200);
+
     await serviceWorker.evaluate(async () => {
       await new Promise((resolve) => {
         chrome.storage.sync.set({ apiProvider: 'deepseek', aiTotalUsage: 0 }, () => {
@@ -1236,6 +1326,7 @@ function parseSurveyQuestions(userMessage) {
         });
       });
     });
+
 
     await page.goto('http://127.0.0.1:' + port + '/');
     await page.waitForSelector('input.t-input__inner', { timeout: 5000 });
