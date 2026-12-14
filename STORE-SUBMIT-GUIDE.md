@@ -1,10 +1,10 @@
-﻿# Chrome Web Store 上架提交包（可直接照抄）
+# Chrome Web Store 上架提交包（可直接照抄）
 
 > 已核验：ZIP 包、5 张截图、3 张宣传图、隐私政策 URL 均就绪。以下内容按后台页面顺序整理，可直接复制粘贴。
 
 ## 1. 上传包（Package）
 
-文件：`release/ai-form-filler-1.4.1.zip`
+文件：`release/ai-form-filler-1.5.1.zip`
 
 已确认包内只含运行时文件：`manifest.json`、`background.js`、`content.js`、`content.css`、`options/`、`popup/`、`icons/`。
 
@@ -151,7 +151,7 @@ https://ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/privacy
 | 网站内容 | 是 | 用户触发填充时读取当前页面的表单字段（标签、类型、placeholder、选项）并发送到其配置的 AI 服务商用于匹配填充；不读取或上传页面中的其他内容。 |
 ## 7. 提交顺序
 
-1. Package：上传 `release/ai-form-filler-1.4.1.zip`。
+1. Package：上传 `release/ai-form-filler-1.5.1.zip`。
 2. Store listing：按第 2 节填写名称、简介、详细描述、类别、语言，并填写单一用途说明。
 3. Privacy practices：填写隐私政策 URL、数据使用问卷和权限理由（第 3、4 节）。
 4. Visual assets：上传图标、宣传图与截图（第 5、6 节）。

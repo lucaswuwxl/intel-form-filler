@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Form Filler - 智能填表助手",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "一键识别页面表单，AI 智能填充。支持自定义个人信息，兼容常见聊天补全 API。",
   "permissions": [
     "storage",
