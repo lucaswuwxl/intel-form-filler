@@ -366,6 +366,64 @@ function sanitizeProfileForAI(profile) {
   return out;
 }
 
+function sanitizeLocationContext(ctx) {
+  if (!ctx || typeof ctx !== 'object') return null;
+  const city = String(ctx.city || '').trim();
+  const region = String(ctx.region || '').trim();
+  const country = String(ctx.country || '').trim();
+  if (!city && !region && !country) return null;
+  const weather = ctx.weather && typeof ctx.weather === 'object' ? ctx.weather : {};
+  return {
+    city: city,
+    region: region,
+    country: country,
+    timezone: String(ctx.timezone || '').trim(),
+    weather: {
+      temperature: typeof weather.temperature === 'number' ? weather.temperature : null,
+      windspeed: typeof weather.windspeed === 'number' ? weather.windspeed : null,
+      condition: String(weather.condition || '').trim(),
+    },
+  };
+}
+
+function formatLocationContext(ctx) {
+  const safe = sanitizeLocationContext(ctx);
+  if (!safe) return '';
+  const lines = [];
+  const loc = [safe.city, safe.region, safe.country].filter(Boolean).join(', ');
+  if (loc) lines.push('- approximate_location: ' + loc);
+  if (safe.timezone) lines.push('- timezone: ' + safe.timezone);
+  const parts = [];
+  if (safe.weather && typeof safe.weather.temperature === 'number') parts.push(safe.weather.temperature + '°C');
+  if (safe.weather && safe.weather.condition) parts.push(safe.weather.condition);
+  if (safe.weather && typeof safe.weather.windspeed === 'number') parts.push('wind ' + safe.weather.windspeed + ' km/h');
+  if (parts.length) lines.push('- current_weather: ' + parts.join(', '));
+  return lines.join('\n');
+}
+
+function profileLocationEntries(profile) {
+  const out = [];
+  Object.keys(profile || {}).forEach(function (key) {
+    if (isSensitiveProfileKey(key)) return;
+    const rawKey = String(key || '');
+    const norm = normalizeProfileKey(rawKey);
+    if (!/地址|所在地|位置|城市|地区|省份|省市|国家|邮编|邮政|address|location|city|region|province|country|postal|zip/.test(rawKey.toLowerCase() + ' ' + norm)) return;
+    const value = profile[key];
+    if (value === undefined || value === null || String(value).trim() === '') return;
+    out.push({ key: rawKey, value: String(value).trim() });
+  });
+  return out.slice(0, 6);
+}
+
+function formatProfileLocationContext(profile) {
+  const entries = profileLocationEntries(profile);
+  if (!entries.length) return '';
+  return entries.map(function (e) {
+    const val = e.value.length > 120 ? e.value.slice(0, 120) + '...' : e.value;
+    return '- ' + e.key + ': ' + val;
+  }).join('\n');
+}
+
 function describeField(f, i, surveyMode) {
   function quotePromptValue(value) {
     return String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\s+/g, ' ').trim();
@@ -411,12 +469,20 @@ function buildRecommendRequest(payload) {
   const profileStr = profileEntries.length > 0
     ? profileEntries.map(function (e) { return '- ' + e[0] + ': ' + e[1]; }).join('\n')
     : '(未配置个人信息)';
+  const profileLocationStr = !surveyMode ? formatProfileLocationContext(profile) : '';
+  const profileLocationBlock = profileLocationStr
+    ? '\n\nProfile Location Context (user-provided; highest priority for location/address fields):\n' + profileLocationStr
+    : '';
+  const locationContextStr = !surveyMode ? formatLocationContext(payload.locationContext) : '';
+  const locationContextBlock = locationContextStr
+    ? '\n\nIP Location/Weather Context (coarse fallback; may reflect ISP/VPN/proxy location; never output the IP):\n' + locationContextStr
+    : '';
   const systemPrompt = surveyMode
     ? 'You are answering a survey or exam on behalf of the user. Use the user profile only when it is relevant and safe. When summary and full question text are both present, use the summary to identify the question and the full question text for exact instructions. For single-choice questions return exactly one option label. For multiple-choice return comma-separated option labels. For fill-in or dropdown questions return a concise natural answer or one option label. For rating questions return the option label. All values must be strings. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric question index from the Survey Questions list (Question 0 -> key "0", Question 1 -> key "1", etc.). Never use question text or option text as JSON keys.'
-    : 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. When label_summary and label are both present, use label_summary to identify the field and label for exact instructions. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.';
+    : 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. For address/city/location fields, user-provided profile location is authoritative and MUST override IP-based location, because IP may reflect ISP, VPN, proxy, or company network exit location. Use IP Location/Weather Context only as a coarse fallback for address, city, region, weather, travel, activity, commute, or local-preference fields when profile location is absent. Do not output or invent the user IP. Do not invent an exact private street address from IP context; use profile address if available, otherwise city/region-level realistic values only. When label_summary and label are both present, use label_summary to identify the field and label for exact instructions. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.';
   const userMessage = surveyMode
     ? 'User Profile:\n' + profileStr + '\n\nSurvey/Exam Questions:\n' + fieldDescriptions + '\n\nAnswer every question. Wrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:'
-    : 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
+    : 'User Profile:\n' + profileStr + profileLocationBlock + locationContextBlock + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
   return {
     model: payload.apiModel || 'gpt-4o-mini',
     messages: [
@@ -1664,7 +1730,7 @@ async function handle(event, headers, method, path, query, bodyText) {
     }
     let result;
     try {
-      result = await callRecommendModel({ apiEndpoint: apiEndpoint, apiKey: apiKey, apiModel: apiModel, fields: fields, profile: profileForAI, surveyMode: surveyMode });
+      result = await callRecommendModel({ apiEndpoint: apiEndpoint, apiKey: apiKey, apiModel: apiModel, fields: fields, profile: profileForAI, locationContext: payload.locationContext, surveyMode: surveyMode });
     } catch (e) {
       return json({ ok: false, error: e.message || 'model_call_failed' }, 502);
     }

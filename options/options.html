@@ -12,16 +12,26 @@
 
 <section class="section">
 <h2>API 配置</h2>
-<p class="desc">选择模型服务商，填入 API Key 即可</p>
+<p class="desc">选择云端服务商，或直接接入本机运行的本地模型（Ollama / LM Studio 等）。本地模型不需要 Key，数据不出本机，也不占用免费 AI 推荐次数。</p>
 <div class="field">
 <label for="apiProvider">服务商</label>
 <select id="apiProvider">
+<optgroup label="云端服务">
 <option value="deepseek">DeepSeek</option>
 <option value="qwen">通义千问（阿里百炼）</option>
 <option value="openai">OpenAI</option>
 <option value="zhipu">智谱 GLM</option>
 <option value="moonshot">Moonshot（月之暗面）</option>
-<option value="custom">自定义</option>
+</optgroup>
+<optgroup label="本地模型（本机运行）">
+<option value="ollama">Ollama</option>
+<option value="lmstudio">LM Studio</option>
+<option value="llamacpp">llama.cpp（llama-server）</option>
+<option value="vllm">vLLM</option>
+</optgroup>
+<optgroup label="其他">
+<option value="custom">自定义（中转站 / 其他兼容接口）</option>
+</optgroup>
 </select>
 </div>
 <div class="field">
@@ -30,14 +40,25 @@
 <input type="password" id="apiKey" placeholder="sk-...">
 <button id="toggleKey" class="btn-sm">&#128065;</button>
 </div>
+<span class="hint" id="localKeyHint" style="display:none">本地模型不需要 Key，留空即可</span>
 </div>
 <div class="field" id="customUrlField" style="display:none">
 <label for="apiEndpoint">API 地址</label>
 <input type="text" id="apiEndpoint" placeholder="https://relay.example.com/v1 或 .../chat/completions">
+<span class="hint" id="endpointHint"></span>
 </div>
 <div class="field">
 <label for="apiModel">模型名称</label>
-<input type="text" id="apiModel" placeholder="deepseek-v4-flash">
+<div class="input-row" id="modelSelectRow" style="display:none">
+<select id="apiModelSelect"></select>
+<button id="modelManualBtn" class="btn-sm" title="列表里没有想要的模型时手动输入">手动输入</button>
+</div>
+<div class="input-row" id="modelInputRow">
+<input type="text" id="apiModel" list="modelOptions" placeholder="deepseek-v4-flash">
+<button id="detectModelsBtn" class="btn-sm" title="读取本机/该服务可用的模型列表">检测模型</button>
+</div>
+<datalist id="modelOptions"></datalist>
+<span id="detectResult" class="test-result"></span>
 </div>
 <div class="field">
 <button id="testApiBtn" class="btn btn-secondary">测试连接</button>
@@ -76,7 +97,7 @@
   <button id="clearCustomBtn" class="btn-sm btn-del" style="font-size:11px">清除全部</button>
 </div>
 <div id="customFields"></div>
-<div id="proLocked" style="display:none;padding:12px;text-align:center;color:#888;font-size:12px;border:1px dashed #3a3a5e;border-radius:8px">免费版额度：最多 5 个自定义字段、AI 推荐共 10 次。学习模式、更多字段与无限 AI 推荐需解锁 Pro。</div>
+<div id="proLocked" style="display:none;padding:12px;text-align:center;color:#888;font-size:12px;border:1px dashed #3a3a5e;border-radius:8px">免费版额度：最多 5 个自定义字段、AI 推荐共 10 次。学习模式、输入框 AI 联想、更多字段与无限 AI 推荐需解锁 Pro。</div>
 </section>
 
 <section class="section">
@@ -84,6 +105,8 @@
 <div class="field" id="proAiRec"><label class="checkbox-label"><input type="checkbox" id="aiRecommend"> AI 推荐（档案中没有的字段由 AI 智能生成建议值，免费版共 10 次）</label></div>
 <div class="field" id="proLearning"><label class="checkbox-label"><input type="checkbox" id="learningMode" disabled> 学习模式（Pro 功能，修改 AI 填充的字段时自动保存到档案）</label></div>
 <div class="field"><label class="checkbox-label"><input type="checkbox" id="previewMode" checked> 填充前预览（推荐开启）</label></div>
+<div class="field"><label class="checkbox-label"><input type="checkbox" id="locationContext"> 位置天气上下文（AI 推荐地址/城市/出行相关字段时，使用当前 IP 粗略城市和天气）</label></div>
+<div class="field" id="proInlineSuggest"><label class="checkbox-label"><input type="checkbox" id="inlineSuggest" disabled> 输入框 AI 联想（Pro 功能，聚焦 1 秒后显示候选，不自动写入）</label></div>
 </section>
 
 <div class="actions">
@@ -92,7 +115,7 @@
 </div>
 
 <footer>
-<p>AI Form Filler v1.4.1 — 免费版：5 个自定义字段、AI 推荐共 10 次；Pro 自定义字段最多 100 个</p>
+<p>AI Form Filler v1.5.0 — 免费版：5 个自定义字段、AI 推荐共 10 次；Pro 自定义字段最多 100 个</p>
 </footer>
 </div>
 <script src="options.js"></script>

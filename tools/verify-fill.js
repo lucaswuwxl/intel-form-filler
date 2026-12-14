@@ -425,6 +425,27 @@ const PAGE17_HTML = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   Array.from({ length: 18 }, (_, i) => '<label for="bulk' + i + '">Bulk Field ' + i + '</label><input id="bulk' + i + '" name="bulk_' + i + '" value="">').join('') +
   '</form></body></html>';
 
+const PAGE18_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Native Suggestions</title></head>
+<body>
+<form id="nativeSuggestForm">
+  <label for="nativeSearch">Search keyword</label>
+  <input id="nativeSearch" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="nativeList" value="">
+  <div id="nativeList" role="listbox" style="display:block;border:1px solid #ccc;padding:4px;width:180px">
+    <div role="option">existing suggestion</div>
+  </div>
+</form>
+</body></html>`;
+
+const PAGE19_HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Location Context</title></head>
+<body>
+<form id="locationContextForm">
+  <label for="deliveryCity">Delivery city</label>
+  <input id="deliveryCity" name="delivery_city" value="">
+  <label for="deliveryAddress">Recommended local address</label>
+  <input id="deliveryAddress" name="delivery_address" value="">
+</form>
+</body></html>`;
+
 function parseFields(userMessage) {
   const block = String(userMessage || '').split('Form Fields:\n')[1] || '';
   const fields = [];
@@ -546,6 +567,63 @@ function parseSurveyQuestions(userMessage) {
     if (u.pathname === '/many-fields') {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(PAGE17_HTML);
+      return;
+    }
+    if (u.pathname === '/native-suggestions') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE18_HTML);
+      return;
+    }
+    if (u.pathname === '/location-context') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(PAGE19_HTML);
+      return;
+    }
+    if (u.pathname === '/localpage') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>本地模型表单</title></head><body>' +
+        '<form id="localForm">' +
+        '<label for="lname">姓名</label><input id="lname" name="name" value="">' +
+        '<label for="lemail">Email address</label><input id="lemail" name="email" type="email" value="">' +
+        '<label for="laddr">详细地址</label><input id="laddr" name="address" value="">' +
+        '<label for="lcity">所在城市</label><select id="lcity" name="city">' +
+        '<option value="">请选择</option><option value="cd">成都</option><option value="bj">北京</option>' +
+        '</select>' +
+        '</form></body></html>');
+      return;
+    }
+    if (u.pathname === '/localmock/v1/models') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ object: 'list', data: [{ id: 'local-test-model' }, { id: 'local-test-model-2' }] }));
+      return;
+    }
+    if (u.pathname === '/api/tags') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ models: [{ name: 'ollama-tag-model:latest' }] }));
+      return;
+    }
+    if (u.pathname === '/localmock/v1/chat/completions') {
+      let body = '';
+      req.on('data', c => body += c);
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(body);
+          const userMsg = (parsed.messages || []).map(m => m.content || '').join('\n');
+          const result = {};
+          parseFields(userMsg).forEach(f => {
+            if (f.label.indexOf('姓名') >= 0) result[String(f.idx)] = 'local-model-name';
+            else if (f.label.indexOf('Email') >= 0) result[String(f.idx)] = 'local-model@example.com';
+            else if (f.label.indexOf('详细地址') >= 0) result[String(f.idx)] = 'local model street 1';
+            else if (f.label.indexOf('所在城市') >= 0) result[String(f.idx)] = '成都';
+            else result[String(f.idx)] = 'local-model-value';
+          });
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ choices: [{ message: { content: '{{JSON}}' + JSON.stringify(result) + '{{/JSON}}' } }] }));
+        } catch (e) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: String(e) }));
+        }
+      });
       return;
     }
     if (u.pathname === '/compat/v1/chat/completions') {
@@ -695,6 +773,13 @@ function parseSurveyQuestions(userMessage) {
             } finally {
               bulkMockActive--;
             }
+          } else if (userMsg.includes('Delivery city') || userMsg.includes('Recommended local address')) {
+            result = {};
+            parseFields(userMsg).forEach(f => {
+              if (f.label === 'Delivery city') result[String(f.idx)] = (userMsg.includes('Chengdu') || userMsg.includes('成都')) ? 'Chengdu' : 'Beijing';
+              else if (f.label === 'Recommended local address') result[String(f.idx)] = (userMsg.includes('Sichuan') || userMsg.includes('成都')) ? 'Chengdu, Sichuan' : 'Beijing';
+              else result[String(f.idx)] = '';
+            });
           } else if (userMsg.includes('Username')) {
             result = {};
             parseFields(userMsg).forEach(f => {
@@ -977,6 +1062,28 @@ function parseSurveyQuestions(userMessage) {
     const savedCustomCount = Object.keys(savedCustomProfileCap.profile || {}).filter((k) => k.indexOf('custom_') === 0).length;
     ok('options save trims custom profile fields to 100', savedCustomCount === 100, JSON.stringify({ savedCustomCount }));
 
+    await serviceWorker.evaluate(async () => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          licenseActive: false,
+          licenseKey: '',
+          inlineSuggest: true,
+        }, resolve);
+      });
+    });
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#inlineSuggest', { timeout: 8000 });
+    const freeInlineUi = await page.evaluate(() => ({
+      checked: document.querySelector('#inlineSuggest').checked,
+      disabled: document.querySelector('#inlineSuggest').disabled,
+      lockText: document.querySelector('#proLocked') ? document.querySelector('#proLocked').textContent : '',
+    }));
+    ok('options disables inline ai suggest for free users', freeInlineUi.disabled === true && freeInlineUi.checked === false && freeInlineUi.lockText.indexOf('输入框 AI 联想') >= 0, JSON.stringify(freeInlineUi));
+    await page.click('#saveBtn');
+    await wait(300);
+    const savedFreeInline = await serviceWorker.evaluate(async () => new Promise((resolve) => chrome.storage.sync.get(['inlineSuggest'], resolve)));
+    ok('options saves inline ai suggest as off for free users', savedFreeInline.inlineSuggest === false, JSON.stringify(savedFreeInline));
+
     // Seed storage from a real extension page.
     await page.goto('chrome-extension://' + extId + '/options/options.html');
     await page.waitForSelector('#apiProvider', { timeout: 8000 });
@@ -1224,6 +1331,7 @@ function parseSurveyQuestions(userMessage) {
         chrome.storage.sync.set({
           enabled: true,
           previewMode: true,
+          inlineSuggest: false,
           aiRecommend: true,
           learningMode: false,
           licenseActive: false,
@@ -1272,6 +1380,134 @@ function parseSurveyQuestions(userMessage) {
       consumes: globalThis.__affDirectUsageConsumes || 0,
     }));
     ok('custom api pro entitlement cache avoids repeated direct-usage calls', cachedCustomRecommendPreview.values.join(',') === '19900001111,compat relay note' && directUsageStatsAfterSecondCustomRecommend.calls === directUsageCallsAfterFirstCustomRecommend && directUsageStatsAfterSecondCustomRecommend.consumes === 0, JSON.stringify({ first: directUsageStats, second: directUsageStatsAfterSecondCustomRecommend, preview: cachedCustomRecommendPreview }));
+
+    await serviceWorker.evaluate(() => {
+      const prevFetch = globalThis.fetch.bind(globalThis);
+      globalThis.__affIpGeoCalls = 0;
+      globalThis.__affWeatherCalls = 0;
+      globalThis.fetch = async (url, opts) => {
+        const u = String(url || '');
+        if (u.indexOf('https://ipwho.is/') === 0) {
+          globalThis.__affIpGeoCalls++;
+          return new Response(JSON.stringify({
+            success: true,
+            city: 'Chengdu',
+            region: 'Sichuan',
+            country: 'China',
+            latitude: 30.5728,
+            longitude: 104.0668,
+            timezone: { id: 'Asia/Shanghai' },
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (u.indexOf('https://api.open-meteo.com/v1/forecast') === 0) {
+          globalThis.__affWeatherCalls++;
+          return new Response(JSON.stringify({ current_weather: { temperature: 23.5, windspeed: 8.2, weathercode: 61 } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return prevFetch(url, opts);
+      };
+    });
+    await serviceWorker.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.local.remove(['locationWeatherContextCache'], () => {
+          chrome.storage.local.set({ profile: {}, apiKey: 'sk-verify-mock' }, () => {
+            chrome.storage.sync.set({
+              enabled: true,
+              previewMode: true,
+              aiRecommend: true,
+              locationContext: true,
+              learningMode: false,
+              licenseActive: true,
+              licenseKey: 'TEST-PRO-KEY',
+              apiProvider: 'custom',
+              apiEndpoint: mockEndpoint,
+              apiModel: 'location-model',
+              aiTotalUsage: 0,
+            }, resolve);
+          });
+        });
+      });
+    }, mockEndpoint);
+    await page.goto('http://127.0.0.1:' + port + '/location-context');
+    await page.waitForSelector('#deliveryCity', { timeout: 5000 });
+    await page.locator('#deliveryCity').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const locationPreview = await page.evaluate(() => ({
+      labels: Array.from(document.querySelectorAll('.aff-preview-label')).map(x => x.textContent),
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    const locationFetchStats = await serviceWorker.evaluate(() => ({
+      geo: globalThis.__affIpGeoCalls || 0,
+      weather: globalThis.__affWeatherCalls || 0,
+    }));
+    ok('location weather context improves address recommendation', locationPreview.values.join(',') === 'Chengdu,Chengdu, Sichuan' && locationFetchStats.geo === 1 && locationFetchStats.weather === 1, JSON.stringify({ preview: locationPreview, fetch: locationFetchStats }));
+
+    await serviceWorker.evaluate(() => {
+      const prevFetch = globalThis.fetch.bind(globalThis);
+      globalThis.__affIpGeoConflictCalls = 0;
+      globalThis.fetch = async (url, opts) => {
+        const u = String(url || '');
+        if (u.indexOf('https://ipwho.is/') === 0) {
+          globalThis.__affIpGeoConflictCalls++;
+          return new Response(JSON.stringify({
+            success: true,
+            city: 'Beijing',
+            region: 'Beijing',
+            country: 'China',
+            latitude: 39.9042,
+            longitude: 116.4074,
+            timezone: { id: 'Asia/Shanghai' },
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (u.indexOf('https://api.open-meteo.com/v1/forecast') === 0) {
+          return new Response(JSON.stringify({ current_weather: { temperature: 8, windspeed: 5, weathercode: 0 } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return prevFetch(url, opts);
+      };
+    });
+    await serviceWorker.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.local.remove(['locationWeatherContextCache'], () => {
+          chrome.storage.local.set({ profile: { address: '四川省成都市高新区' }, apiKey: 'sk-verify-mock' }, () => {
+            chrome.storage.sync.set({
+              enabled: true,
+              previewMode: true,
+              aiRecommend: true,
+              locationContext: true,
+              learningMode: false,
+              licenseActive: true,
+              licenseKey: 'TEST-PRO-KEY',
+              apiProvider: 'custom',
+              apiEndpoint: mockEndpoint,
+              apiModel: 'location-model',
+              aiTotalUsage: 0,
+            }, resolve);
+          });
+        });
+      });
+    }, mockEndpoint);
+    await page.goto('http://127.0.0.1:' + port + '/location-context?profile-wins=1');
+    await page.waitForSelector('#deliveryCity', { timeout: 5000 });
+    await page.locator('#deliveryCity').focus();
+    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    await page.click('.aff-btn');
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 10000 });
+    await page.waitForSelector('.aff-preview-item', { timeout: 8000 });
+    const profileLocationWins = await page.evaluate(() => ({
+      values: Array.from(document.querySelectorAll('.aff-preview-value')).map(x => x.textContent),
+    }));
+    const profileLocationFetchStats = await serviceWorker.evaluate(() => ({
+      geo: globalThis.__affIpGeoConflictCalls || 0,
+    }));
+    ok('profile address overrides conflicting ip location', profileLocationWins.values.join(',') === 'Chengdu,Chengdu, Sichuan' && profileLocationFetchStats.geo === 1, JSON.stringify({ preview: profileLocationWins, fetch: profileLocationFetchStats }));
 
     bulkMockCalls = 0;
     bulkMockActive = 0;
@@ -1336,6 +1572,7 @@ function parseSurveyQuestions(userMessage) {
         chrome.storage.sync.set({
           enabled: true,
           previewMode: true,
+          inlineSuggest: false,
           aiRecommend: true,
           learningMode: false,
           licenseActive: false,
@@ -2158,14 +2395,358 @@ function parseSurveyQuestions(userMessage) {
     }));
     ok("free ai recommend usage is visible in popup", freeUsageStatus.quotaText === "1 / 10", JSON.stringify(freeUsageStatus));
 
-    // Free user at the quota limit must still be blocked.
+    await sw.evaluate(() => {
+      const passThroughFetch = globalThis.fetch.bind(globalThis);
+      globalThis.fetch = async (url, opts) => {
+        const u = String(url || "");
+        if (u.indexOf("ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/status") >= 0) {
+          return new Response(JSON.stringify({ ok: true, pro: true, status: "active", usage: 0, limit: 10, remaining: -1 }), {
+            status: 200, headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (u.indexOf("ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/direct-usage") >= 0) {
+          return new Response(JSON.stringify({ ok: true, pro: true, status: "active", usage: 0, limit: 10, remaining: -1 }), {
+            status: 200, headers: { "Content-Type": "application/json" },
+          });
+        }
+        return passThroughFetch(url, opts);
+      };
+    });
+
+    await page.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true,
+          previewMode: true,
+          inlineSuggest: true,
+          aiRecommend: false,
+          learningMode: false,
+          licenseActive: true,
+          licenseKey: "TEST-PRO-KEY",
+          apiProvider: "custom",
+          apiEndpoint: mockEndpoint,
+          apiModel: "mock-model",
+          aiTotalUsage: 0,
+        }, () => {
+          chrome.storage.local.set({ profile: { phone: "15087902089" }, apiKey: "sk-verify-mock" }, resolve);
+        });
+      });
+    }, mockEndpoint);
+    await page.goto("http://127.0.0.1:" + port + "/two");
+    await page.waitForSelector("input#phone", { timeout: 5000 });
+    await page.locator("input#phone").focus();
+    await page.waitForSelector(".aff-inline-suggest-item", { timeout: 10000 });
+    const inlineBeforePick = await page.evaluate(() => ({
+      value: document.querySelector("input#phone").value,
+      text: document.querySelector(".aff-inline-suggest-item") ? document.querySelector(".aff-inline-suggest-item").textContent : "",
+    }));
+    ok("inline ai suggest shows candidate without autofill", inlineBeforePick.value === "" && inlineBeforePick.text.indexOf("15087902089") >= 0, JSON.stringify(inlineBeforePick));
+    await page.click(".aff-inline-suggest-item");
+    await wait(250);
+    const inlineAfterPick = await page.evaluate(() => ({
+      value: document.querySelector("input#phone").value,
+      hasDropdown: !!document.querySelector(".aff-inline-suggest"),
+    }));
+    ok("inline ai suggest fills only after user picks", inlineAfterPick.value === "15087902089" && !inlineAfterPick.hasDropdown, JSON.stringify(inlineAfterPick));
+
+    await sw.evaluate(async () => {
+      await new Promise((resolve) => chrome.storage.sync.set({ inlineSuggest: false }, resolve));
+    });
+    await page.goto("http://127.0.0.1:" + port + "/two");
+    await page.waitForSelector("input#phone", { timeout: 5000 });
+    await page.locator("input#phone").focus();
+    await wait(1600);
+    const inlineOff = await page.evaluate(() => !!document.querySelector(".aff-inline-suggest"));
+    ok("inline ai suggest can be disabled", inlineOff === false, String(inlineOff));
+
+    await sw.evaluate(async (mockEndpoint) => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true,
+          inlineSuggest: true,
+          licenseActive: false,
+          licenseKey: "",
+          apiProvider: "custom",
+          apiEndpoint: mockEndpoint,
+          apiModel: "mock-model",
+        }, () => {
+          chrome.storage.local.set({ profile: { phone: "15087902089" }, apiKey: "sk-verify-mock" }, resolve);
+        });
+      });
+    }, mockEndpoint);
+    await page.goto("http://127.0.0.1:" + port + "/two");
+    await page.waitForSelector("input#phone", { timeout: 5000 });
+    await page.locator("input#phone").focus();
+    await wait(1600);
+    const staleFreeInline = await page.evaluate(() => !!document.querySelector(".aff-inline-suggest"));
+    ok("inline ai suggest does not trigger for stale free-user setting", staleFreeInline === false, String(staleFreeInline));
+
+    await sw.evaluate(async () => {
+      await new Promise((resolve) => chrome.storage.sync.set({ inlineSuggest: true, licenseActive: true }, resolve));
+    });
+    await page.goto("http://127.0.0.1:" + port + "/native-suggestions");
+    await page.waitForSelector("#nativeSearch", { timeout: 5000 });
+    await page.locator("#nativeSearch").focus();
+    await wait(1600);
+    const nativeSuggestState = await page.evaluate(() => ({
+      hasPluginSuggest: !!document.querySelector(".aff-inline-suggest"),
+      ownSuggestVisible: !!document.querySelector("#nativeList"),
+    }));
+    ok("inline ai suggest does not cover existing suggestions", nativeSuggestState.hasPluginSuggest === false && nativeSuggestState.ownSuggestVisible === true, JSON.stringify(nativeSuggestState));
+
+    await sw.evaluate(async () => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true,
+          inlineSuggest: true,
+          licenseActive: true,
+          licenseKey: "TEST-PRO-KEY",
+          apiProvider: "deepseek",
+          apiEndpoint: "",
+          apiModel: "deepseek-v4-flash",
+        }, () => {
+          chrome.storage.local.set({ profile: {}, apiKey: "" }, resolve);
+        });
+      });
+    });
+    await page.goto("http://127.0.0.1:" + port + "/two");
+    await page.waitForSelector("input#phone", { timeout: 5000 });
+    await page.locator("input#phone").focus();
+    await page.waitForSelector(".aff-inline-suggest-status", { timeout: 8000 });
+    await wait(500);
+    const inlineStatus = await page.evaluate(() => ({
+      text: document.querySelector(".aff-inline-suggest-status") ? document.querySelector(".aff-inline-suggest-status").textContent : "",
+      hasItem: !!document.querySelector(".aff-inline-suggest-item"),
+    }));
+    ok("inline ai suggest shows status when no result is available", inlineStatus.text.indexOf("请先配置 API Key") >= 0 && inlineStatus.hasItem === false, JSON.stringify(inlineStatus));
+
+    // ===== 本地模型接入 + 模型不可用时降级本地档案匹配 =====
+    await page.goto("chrome-extension://" + extId + "/options/options.html");
+    await page.waitForSelector("#apiProvider", { timeout: 8000 });
+    await page.selectOption("#apiProvider", "ollama");
+    await wait(300);
+    const localPresetUi = await page.evaluate(() => ({
+      provider: document.querySelector("#apiProvider").value,
+      endpointVisible: document.querySelector("#customUrlField").style.display !== "none",
+      endpoint: document.querySelector("#apiEndpoint").value,
+      keyHintVisible: document.querySelector("#localKeyHint").style.display !== "none",
+      keyValue: document.querySelector("#apiKey").value,
+    }));
+    ok("options exposes ollama local preset with editable endpoint and no key",
+      localPresetUi.provider === "ollama" &&
+        localPresetUi.endpointVisible &&
+        localPresetUi.endpoint === "http://127.0.0.1:11434/v1/chat/completions" &&
+        localPresetUi.keyHintVisible === true &&
+        localPresetUi.keyValue === "",
+      JSON.stringify(localPresetUi));
+
+    const localMockEndpoint = "http://127.0.0.1:" + port + "/localmock/v1/chat/completions";
+    // 本机可能真跑着 Ollama，先把已探测到的模型名清空，保证断言只看 mock 列表
+    await page.evaluate(() => { document.querySelector("#apiModel").value = ""; });
+    await page.fill("#apiEndpoint", localMockEndpoint);
+    await page.dispatchEvent("#apiEndpoint", "change");
+    await wait(1200);
+    const autoModelDropdown = await page.evaluate(() => ({
+      selectVisible: document.querySelector("#modelSelectRow").style.display !== "none",
+      inputVisible: document.querySelector("#modelInputRow").style.display !== "none",
+      selectOptions: Array.from(document.querySelectorAll("#apiModelSelect option")).map(o => o.value),
+      selectValue: document.querySelector("#apiModelSelect").value,
+      model: document.querySelector("#apiModel").value,
+    }));
+    ok("options auto-loads local model list into a dropdown",
+      autoModelDropdown.selectVisible === true &&
+        autoModelDropdown.inputVisible === false &&
+        autoModelDropdown.selectOptions.indexOf("local-test-model") >= 0 &&
+        autoModelDropdown.selectOptions.indexOf("local-test-model-2") >= 0 &&
+        autoModelDropdown.model === autoModelDropdown.selectValue &&
+        autoModelDropdown.model.length > 0,
+      JSON.stringify(autoModelDropdown));
+
+    await page.click("#modelManualBtn");
+    const manualModelMode = await page.evaluate(() => ({
+      selectVisible: document.querySelector("#modelSelectRow").style.display !== "none",
+      inputVisible: document.querySelector("#modelInputRow").style.display !== "none",
+    }));
+    ok("options model dropdown can switch back to manual input",
+      manualModelMode.inputVisible === true && manualModelMode.selectVisible === false,
+      JSON.stringify(manualModelMode));
+
+    await page.fill("#apiModel", "");
+    await page.click("#detectModelsBtn");
+    await wait(1200);
+    const detectedLocalModels = await page.evaluate(() => ({
+      model: document.querySelector("#apiModel").value,
+      selectValue: document.querySelector("#apiModelSelect").value,
+      options: Array.from(document.querySelectorAll("#apiModelSelect option")).map(o => o.value),
+      message: document.querySelector("#detectResult").textContent,
+    }));
+    ok("options detects local model list and prefills model name",
+      detectedLocalModels.model === "local-test-model" &&
+        detectedLocalModels.selectValue === "local-test-model" &&
+        detectedLocalModels.options.indexOf("local-test-model") >= 0 &&
+        detectedLocalModels.options.indexOf("local-test-model-2") >= 0 &&
+        detectedLocalModels.message.indexOf("读取到") >= 0,
+      JSON.stringify(detectedLocalModels));
+
+    await page.click("#saveBtn");
+    await wait(400);
+    const savedLocalConfig = await page.evaluate(async (expectedEndpoint) => new Promise((resolve) => {
+      chrome.storage.sync.get(["apiProvider", "apiEndpoint", "apiModel"], (s) => {
+        chrome.storage.local.get(["apiKey"], (l) => resolve({
+          provider: s.apiProvider,
+          endpoint: s.apiEndpoint,
+          model: s.apiModel,
+          key: l.apiKey,
+          endpointOk: s.apiEndpoint === expectedEndpoint,
+        }));
+      });
+    }), localMockEndpoint);
+    ok("options saves local model config without api key",
+      savedLocalConfig.provider === "ollama" && savedLocalConfig.endpointOk && savedLocalConfig.model === "local-test-model" && savedLocalConfig.key === "",
+      JSON.stringify(savedLocalConfig));
+
+    // 模型列表查询失败时必须静默：不报错、保住已填模型名、退回手动输入
+    await page.fill("#apiEndpoint", "http://127.0.0.1:1/v1/chat/completions");
+    await page.dispatchEvent("#apiEndpoint", "change");
+    await wait(2500);
+    const silentModelFailure = await page.evaluate(() => ({
+      selectVisible: document.querySelector("#modelSelectRow").style.display !== "none",
+      inputVisible: document.querySelector("#modelInputRow").style.display !== "none",
+      message: document.querySelector("#detectResult").textContent.trim(),
+      model: document.querySelector("#apiModel").value,
+    }));
+    ok("options silently falls back to manual model input when list query fails",
+      silentModelFailure.inputVisible === true &&
+        silentModelFailure.selectVisible === false &&
+        silentModelFailure.message === "" &&
+        silentModelFailure.model === "local-test-model",
+      JSON.stringify(silentModelFailure));
+    await page.fill("#apiEndpoint", localMockEndpoint);
+    await page.dispatchEvent("#apiEndpoint", "change");
+    await wait(600);
+
+    const localFillProfile = { name: "张三", email: "zhangsan@example.com", address: "成都市武侯区天府大道1号" };
+
+    const countersBeforeLocal = await sw.evaluate(() => ({
+      recommend: globalThis.__affCloudRecommendCalls || 0,
+      directUsage: globalThis.__affDirectUsageCalls || 0,
+    }));
+    await sw.evaluate(async (args) => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true, previewMode: true, aiRecommend: true, learningMode: false,
+          licenseActive: false, licenseKey: "",
+          apiProvider: "ollama", apiEndpoint: args.endpoint, apiModel: "local-test-model",
+          aiTotalUsage: 5,
+        }, () => {
+          chrome.storage.local.set({ profile: args.profile, apiKey: "" }, resolve);
+        });
+      });
+    }, { endpoint: localMockEndpoint, profile: localFillProfile });
+    await page.goto("http://127.0.0.1:" + port + "/localpage");
+    await page.waitForSelector("#lname", { timeout: 5000 });
+    await page.locator("#lname").focus();
+    await page.waitForSelector(".aff-btn.aff-visible", { timeout: 8000 });
+    await page.click(".aff-btn");
+    await page.waitForSelector(".aff-preview-overlay", { timeout: 15000 });
+    const localModelPreview = await page.evaluate(() => ({
+      notice: document.querySelector(".aff-preview-notice") ? document.querySelector(".aff-preview-notice").textContent : "",
+      values: Array.from(document.querySelectorAll(".aff-preview-value")).map(v => v.textContent),
+      count: document.querySelectorAll(".aff-preview-item").length,
+    }));
+    const countersAfterLocal = await sw.evaluate(() => ({
+      recommend: globalThis.__affCloudRecommendCalls || 0,
+      directUsage: globalThis.__affDirectUsageCalls || 0,
+    }));
+    ok("local model fills form without api key and bypasses cloud quota",
+      localModelPreview.values.join("|").indexOf("local-model-name") >= 0 &&
+        !localModelPreview.notice &&
+        countersAfterLocal.recommend === countersBeforeLocal.recommend &&
+        countersAfterLocal.directUsage === countersBeforeLocal.directUsage,
+      JSON.stringify({ localModelPreview, countersBeforeLocal, countersAfterLocal }));
+    await page.click("#aff-cancel");
+    await wait(200);
+
+    // 本地服务没启动：连不上时用档案凑结果，不再报错
+    await sw.evaluate(async (args) => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true, previewMode: true, aiRecommend: true, learningMode: false,
+          licenseActive: false, licenseKey: "",
+          apiProvider: "ollama", apiEndpoint: args.endpoint, apiModel: "local-test-model",
+        }, () => {
+          chrome.storage.local.set({ profile: args.profile, apiKey: "" }, resolve);
+        });
+      });
+    }, { endpoint: "http://127.0.0.1:1/v1/chat/completions", profile: localFillProfile });
+    await page.goto("http://127.0.0.1:" + port + "/localpage");
+    await page.waitForSelector("#lname", { timeout: 5000 });
+    await page.locator("#lname").focus();
+    await page.waitForSelector(".aff-btn.aff-visible", { timeout: 8000 });
+    await page.click(".aff-btn");
+    await page.waitForSelector(".aff-preview-overlay, .aff-toast", { timeout: 20000 });
+    const degradedPreview = await page.evaluate(() => ({
+      notice: document.querySelector(".aff-preview-notice") ? document.querySelector(".aff-preview-notice").textContent : "",
+      count: document.querySelectorAll(".aff-preview-item").length,
+      values: Array.from(document.querySelectorAll(".aff-preview-value")).map(v => v.textContent),
+      badges: Array.from(document.querySelectorAll(".aff-preview-item .aff-badge")).map(b => b.textContent),
+      errorToast: !!document.querySelector(".aff-toast.aff-error"),
+      loadingVisible: !!document.querySelector(".aff-fill-loading-overlay"),
+    }));
+    ok("unreachable local model degrades to local profile match",
+      degradedPreview.notice.indexOf("本地档案匹配") >= 0 &&
+        degradedPreview.count >= 3 &&
+        degradedPreview.values.join("|").indexOf("张三") >= 0 &&
+        degradedPreview.badges.indexOf("档案") >= 0 &&
+        degradedPreview.errorToast === false &&
+        degradedPreview.loadingVisible === false,
+      JSON.stringify(degradedPreview));
+    await page.click("#aff-cancel");
+    await wait(200);
+
+    // 云端服务商但没填 Key：同样直接走本地档案匹配
+    await sw.evaluate(async (args) => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true, previewMode: true, aiRecommend: true, learningMode: false,
+          licenseActive: false, licenseKey: "",
+          apiProvider: "deepseek", apiEndpoint: "https://api.deepseek.com/chat/completions", apiModel: "deepseek-v4-flash",
+        }, () => {
+          chrome.storage.local.set({ profile: args.profile, apiKey: "" }, resolve);
+        });
+      });
+    }, { profile: localFillProfile });
+    await page.goto("http://127.0.0.1:" + port + "/localpage");
+    await page.waitForSelector("#lname", { timeout: 5000 });
+    await page.locator("#lname").focus();
+    await page.waitForSelector(".aff-btn.aff-visible", { timeout: 8000 });
+    await page.click(".aff-btn");
+    await page.waitForSelector(".aff-preview-overlay", { timeout: 10000 });
+    const missingKeyPreview = await page.evaluate(() => ({
+      notice: document.querySelector(".aff-preview-notice") ? document.querySelector(".aff-preview-notice").textContent : "",
+      count: document.querySelectorAll(".aff-preview-item").length,
+      values: Array.from(document.querySelectorAll(".aff-preview-value")).map(v => v.textContent),
+      errorToast: !!document.querySelector(".aff-toast.aff-error"),
+    }));
+    ok("missing api key degrades to local profile match instead of error",
+      missingKeyPreview.notice.indexOf("还没有填写 API Key") >= 0 &&
+        missingKeyPreview.notice.indexOf("本地档案匹配") >= 0 &&
+        missingKeyPreview.count >= 3 &&
+        missingKeyPreview.errorToast === false,
+      JSON.stringify(missingKeyPreview));
+    await page.click("#aff-cancel");
+    await wait(200);
+
+    // Free user at the quota limit: cloud recommend is still blocked, but the fill degrades to profile match.
     await page.goto("chrome-extension://" + extId + "/options/options.html");
     await page.waitForSelector("#apiProvider", { timeout: 8000 });
     await sw.evaluate(() => {
       const realFetch = globalThis.fetch.bind(globalThis);
+      globalThis.__affQuotaRecommendCalls = 0;
       globalThis.fetch = async (url, opts) => {
         const u = String(url || "");
         if (u.indexOf("ai-app-form-pro-d4fboiry25093ce2.service.tcloudbase.com/api/ai/recommend") >= 0) {
+          globalThis.__affQuotaRecommendCalls = (globalThis.__affQuotaRecommendCalls || 0) + 1;
           return new Response(JSON.stringify({ ok: false, error: "quota_exhausted", usage: 10, remaining: 0 }), {
             status: 429, headers: { "Content-Type": "application/json" },
           });
@@ -2183,12 +2764,19 @@ function parseSurveyQuestions(userMessage) {
         chrome.storage.sync.set({
           enabled: true,
           previewMode: true,
+          inlineSuggest: false,
           aiRecommend: true,
           learningMode: false,
           licenseActive: false,
           licenseKey: "",
+          apiProvider: "deepseek",
+          // 故意指向没人监听的本地端口：额度用完后的降级探测会立刻失败并转本地档案匹配
+          apiEndpoint: "http://127.0.0.1:1/v1/chat/completions",
+          apiModel: "deepseek-v4-flash",
           aiTotalUsage: 20,
-        }, resolve);
+        }, () => {
+          chrome.storage.local.set({ profile: { phone: "13800138000" }, apiKey: "sk-verify-mock" }, resolve);
+        });
       });
     });
     await page.goto("http://127.0.0.1:" + port + "/two");
@@ -2196,12 +2784,23 @@ function parseSurveyQuestions(userMessage) {
     await page.locator("input#phone").focus();
     await page.waitForSelector(".aff-btn.aff-visible", { timeout: 8000 });
     await page.click(".aff-btn");
+    await page.waitForSelector(".aff-preview-overlay, .aff-toast", { timeout: 15000 });
     await wait(600);
     const freeQuota = await page.evaluate(() => ({
       toast: Array.from(document.querySelectorAll(".aff-toast")).map(x => x.textContent).join("|"),
       hasOverlay: !!document.querySelector(".aff-preview-overlay"),
+      notice: document.querySelector(".aff-preview-notice") ? document.querySelector(".aff-preview-notice").textContent : "",
+      values: Array.from(document.querySelectorAll(".aff-preview-value")).map(v => v.textContent),
+      errorToast: !!document.querySelector(".aff-toast.aff-error"),
     }));
-    ok("free quota still blocks after 10 uses", freeQuota.toast.indexOf("已用完") >= 0 && !freeQuota.hasOverlay, JSON.stringify(freeQuota));
+    const quotaRecommendCalls = await sw.evaluate(() => globalThis.__affQuotaRecommendCalls || 0);
+    ok("free quota blocks cloud recommend and degrades to local profile",
+      quotaRecommendCalls >= 1 &&
+        freeQuota.toast.indexOf("已用完") >= 0 &&
+        freeQuota.notice.indexOf("本地档案匹配") >= 0 &&
+        freeQuota.values.join("|").indexOf("13800138000") >= 0 &&
+        freeQuota.errorToast === false,
+      JSON.stringify({ freeQuota, quotaRecommendCalls }));
     const uncaught = errors.filter(e => /Uncaught|TypeError|ReferenceError|SyntaxError/.test(e));
     ok('no uncaught page errors', uncaught.length === 0, uncaught.join(' | ') || errors.join(' | ') || 'none');
   } catch (e) {

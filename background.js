@@ -10,6 +10,8 @@ const LICENSE_STATUS_GRACE_MS = 24 * 60 * 60 * 1000;
 const AI_CHUNK_FIELD_THRESHOLD = 12;
 const AI_CHUNK_SIZE = 8;
 const AI_CHUNK_MAX_PARALLEL = 3;
+const LOCATION_CONTEXT_CACHE_STORAGE_KEY = 'locationWeatherContextCache';
+const LOCATION_CONTEXT_CACHE_MS = 30 * 60 * 1000;
 const FREE_CUSTOM_FIELD_LIMIT = 5;
 const MAX_CUSTOM_FIELD_LIMIT = 100;
 let directAiEntitlementMemoryCache = null;
@@ -46,14 +48,54 @@ function migrateApiKeyToLocal() {
   });
 }
 
+const AI_REQUEST_TIMEOUT_MS = 120000;
+const AI_LOCAL_REQUEST_TIMEOUT_MS = 180000;
+
 const PROVIDER_DEFAULTS = {
   deepseek: { url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-v4-flash' },
   qwen: { url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen-plus' },
   openai: { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' },
   zhipu: { url: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4-flash' },
   moonshot: { url: 'https://api.moonshot.cn/v1/chat/completions', model: 'moonshot-v1-8k' },
+  // 本地模型：OpenAI 兼容接口，无需 API Key，不上传数据，不消耗云端 AI 推荐额度
+  ollama: { url: 'http://127.0.0.1:11434/v1/chat/completions', model: '', local: true },
+  lmstudio: { url: 'http://127.0.0.1:1234/v1/chat/completions', model: '', local: true },
+  llamacpp: { url: 'http://127.0.0.1:8080/v1/chat/completions', model: '', local: true },
+  vllm: { url: 'http://127.0.0.1:8000/v1/chat/completions', model: '', local: true },
   custom: { url: '', model: '' },
 };
+
+const LOCAL_PROVIDER_IDS = ['ollama', 'lmstudio', 'llamacpp', 'vllm', 'local'];
+
+function isLocalProviderId(provider) {
+  return LOCAL_PROVIDER_IDS.indexOf(String(provider || '').toLowerCase()) !== -1;
+}
+
+// localhost、回环地址、局域网私有网段、.local 主机名都视为本地模型服务
+function isLocalHostName(hostname) {
+  var h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return false;
+  if (h === 'localhost' || h === '::1' || /^127\./.test(h)) return true;
+  if (/\.local$/.test(h)) return true;
+  if (/^10\./.test(h)) return true;
+  if (/^192\.168\./.test(h)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+  return false;
+}
+
+function isLocalAiEndpoint(endpoint) {
+  try {
+    var url = new URL(normalizeChatCompletionsEndpoint(endpoint));
+    return isLocalHostName(url.hostname);
+  } catch (e) {
+    return false;
+  }
+}
+
+function isLocalAiTarget(provider, endpoint) {
+  // 只有显式选择本地服务商才走"免 Key、免额度"的本地直连；自定义中转站即使指向 localhost 也维持原有规则
+  return isLocalProviderId(provider);
+}
 
 function storageGetPromise(area, keys) {
   return new Promise(function(resolve) {
@@ -157,15 +199,59 @@ function injectContentIntoExistingTabs() {
   });
 }
 
+// 本地模型服务（Ollama 等）默认只放行 localhost origin，扩展发起请求时带的是
+// chrome-extension://<id>，会被直接 403。这里用 DNR 把本机/局域网请求的 Origin 头去掉。
+const LOCAL_AI_ORIGIN_RULE_ID = 9001;
+const LOCAL_AI_URL_REGEX = '^http://(?:127\\.0\\.0\\.1|localhost|\\[::1\\]|10\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(?:1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+)(?::\\d+)?/';
+
+let localOriginRuleReady = false;
+
+function ensureLocalAiOriginRule() {
+  if (localOriginRuleReady) return Promise.resolve(true);
+  if (!chrome.declarativeNetRequest || !chrome.declarativeNetRequest.updateDynamicRules) {
+    localOriginRuleReady = true;
+    return Promise.resolve(false);
+  }
+  return new Promise(function(resolve) {
+    chrome.declarativeNetRequest.updateDynamicRules({
+      removeRuleIds: [LOCAL_AI_ORIGIN_RULE_ID],
+      addRules: [{
+        id: LOCAL_AI_ORIGIN_RULE_ID,
+        priority: 1,
+        action: {
+          type: 'modifyHeaders',
+          requestHeaders: [
+            { header: 'origin', operation: 'remove' },
+            { header: 'referer', operation: 'remove' },
+          ],
+        },
+        condition: {
+          regexFilter: LOCAL_AI_URL_REGEX,
+          resourceTypes: ['xmlhttprequest', 'other'],
+        },
+      }],
+    }, function() {
+      if (chrome.runtime.lastError) {
+        console.warn('[AIFF] local model origin rule failed:', chrome.runtime.lastError.message);
+      } else {
+        localOriginRuleReady = true;
+      }
+      resolve(!chrome.runtime.lastError);
+    });
+  });
+}
+
 migrateProfileToLocal();
 migrateApiKeyToLocal();
 preserveConfigOnUpdate();
+ensureLocalAiOriginRule();
 scheduleLicenseStatusRefresh();
 refreshLicenseStatus({ force: true }).catch(function() {});
 chrome.runtime.onStartup.addListener(() => {
   migrateProfileToLocal();
   migrateApiKeyToLocal();
   preserveConfigOnUpdate();
+  ensureLocalAiOriginRule();
   scheduleLicenseStatusRefresh();
   refreshLicenseStatus({ force: true }).catch(function() {});
 });
@@ -181,6 +267,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 chrome.runtime.onInstalled.addListener((details) => {
+  ensureLocalAiOriginRule();
   scheduleLicenseStatusRefresh();
   refreshLicenseStatus({ force: true }).catch(function() {});
   injectContentIntoExistingTabs();
@@ -194,6 +281,8 @@ chrome.runtime.onInstalled.addListener((details) => {
     chrome.storage.sync.set({
       enabled: true,
       previewMode: true,
+      inlineSuggest: false,
+      locationContext: false,
       apiProvider: 'deepseek',
       apiEndpoint: 'https://api.deepseek.com/chat/completions',
       apiModel: 'deepseek-v4-flash',
@@ -613,40 +702,70 @@ function singleUserMessages(systemPrompt, userMessage) {
   return [{ role: 'user', content: systemPrompt + '\n\n' + userMessage }];
 }
 
-function buildChatRequestVariants(model, messages, systemPrompt, userMessage) {
+function buildChatRequestVariants(model, messages, systemPrompt, userMessage, maxTokens, disableThinking, keepAlive) {
   var m = model || 'gpt-4o-mini';
-  return [
-    { name: 'standard', body: { model: m, messages: messages, temperature: 0.1, max_tokens: 4000 } },
-    { name: 'no_temperature', body: { model: m, messages: messages, max_tokens: 4000 } },
-    { name: 'max_completion_tokens', body: { model: m, messages: messages, max_completion_tokens: 4000 } },
-    { name: 'minimal', body: { model: m, messages: messages } },
-    { name: 'single_user', body: { model: m, messages: singleUserMessages(systemPrompt, userMessage), max_tokens: 4000 } },
-    { name: 'single_user_minimal', body: { model: m, messages: singleUserMessages(systemPrompt, userMessage) } },
-  ];
+  var budget = Number(maxTokens) || 4000;
+  var list = [];
+  // 本地 thinking 模型（qwen3.5 等）默认会先生成上千 token 的思考过程，同一道 8 字段填表题
+  // 思考开着要 14s，关掉只要 1.6s，结果一致。Ollama 的 /v1 支持 reasoning_effort: "none"。
+  if (disableThinking) {
+    var fastBody = { model: m, messages: messages, temperature: 0.1, max_tokens: budget, reasoning_effort: 'none' };
+    // keep_alive 只有 Ollama 认，避免空闲 5 分钟后重新加载模型（冷启动约 3 秒）
+    if (keepAlive) list.push({ name: 'fast_no_thinking_keep_alive', body: Object.assign({ keep_alive: keepAlive }, fastBody) });
+    list.push({ name: 'fast_no_thinking', body: fastBody });
+  }
+  list.push({ name: 'standard', body: { model: m, messages: messages, temperature: 0.1, max_tokens: budget } });
+  list.push({ name: 'no_temperature', body: { model: m, messages: messages, max_tokens: budget } });
+  list.push({ name: 'max_completion_tokens', body: { model: m, messages: messages, max_completion_tokens: budget } });
+  list.push({ name: 'minimal', body: { model: m, messages: messages } });
+  list.push({ name: 'single_user', body: { model: m, messages: singleUserMessages(systemPrompt, userMessage), max_tokens: budget } });
+  list.push({ name: 'single_user_minimal', body: { model: m, messages: singleUserMessages(systemPrompt, userMessage) } });
+  return list;
 }
 
-async function fetchCompatibleChatCompletion(endpoint, apiKey, model, messages, systemPrompt, userMessage) {
+async function fetchCompatibleChatCompletion(endpoint, apiKey, model, messages, systemPrompt, userMessage, options) {
+  var opts = options || {};
   var url = normalizeChatCompletionsEndpoint(endpoint);
-  var variants = buildChatRequestVariants(model, messages, systemPrompt, userMessage);
+  var isLocal = isLocalAiEndpoint(url);
+  // 本地服务对 Origin 白名单很敏感，发请求前确保去 Origin 的规则已生效
+  if (isLocal) await ensureLocalAiOriginRule();
+  var timeoutMs = Number(opts.timeoutMs) || (isLocal ? AI_LOCAL_REQUEST_TIMEOUT_MS : AI_REQUEST_TIMEOUT_MS);
+  // 本地模型：默认关闭思考模式（快 8-9 倍），不支持该参数的服务由变体重试链兜底
+  var keepAlive = /:11434(?:[/?]|$)/.test(url) ? '30m' : '';
+  var variants = buildChatRequestVariants(model, messages, systemPrompt, userMessage, isLocal ? 8192 : 4000, isLocal, keepAlive);
+  var headers = { 'Content-Type': 'application/json' };
+  // 本地模型服务不校验 Key，为空时不要发送 Authorization，避免部分服务直接拒绝空 Bearer
+  if (apiKey) headers['Authorization'] = 'Bearer ' + apiKey;
   var errors = [];
   for (var i = 0; i < variants.length; i++) {
     var variant = variants[i];
     var resp;
+    var ctrl = new AbortController();
+    var timer = setTimeout(function() { ctrl.abort(); }, timeoutMs);
     try {
       resp = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + apiKey,
-        },
+        headers: headers,
         body: JSON.stringify(variant.body),
+        signal: ctrl.signal,
       });
     } catch (e) {
-      throw new Error('无法连接 AI 服务（' + url + '）: ' + e.message);
+      var aborted = e && (e.name === 'AbortError' || /aborted/i.test(String(e.message || '')));
+      if (aborted) {
+        throw new Error('model_timeout: 模型 ' + Math.round(timeoutMs / 1000) + ' 秒没有响应（' + url + '）');
+      }
+      throw new Error((isLocal ? '无法连接本地模型服务（' + url + '），请确认服务已启动: ' : '无法连接 AI 服务（' + url + '）: ') + (e && e.message ? e.message : e));
+    } finally {
+      clearTimeout(timer);
     }
     if (resp.ok) return resp.json();
     var body = await resp.text();
-    errors.push('HTTP ' + resp.status + ' (' + variant.name + '): ' + compactErrorBody(body));
+    if (resp.status === 403 && isLocal && !String(body || '').trim()) {
+      // Ollama 的 Origin 白名单拒绝在这种情况返回空 403
+      errors.push('HTTP 403 (Origin 未放行，本地模型拒绝了扩展请求，可设置 OLLAMA_ORIGINS=chrome-extension://* 或 * 后重启服务)');
+    } else {
+      errors.push('HTTP ' + resp.status + ' (' + variant.name + '): ' + compactErrorBody(body));
+    }
     if (!shouldRetryChatStatus(resp.status)) break;
   }
   throw new Error('API error: ' + errors.join(' | '));
@@ -655,7 +774,8 @@ async function fetchCompatibleChatCompletion(endpoint, apiKey, model, messages, 
 function getChatResponseText(data) {
   var choice = data && data.choices && data.choices[0];
   var msg = choice && choice.message;
-  var content = msg && (msg.content || msg.reasoning_content);
+  // Ollama 的 thinking 模型会把思考放在 message.reasoning，content 可能为空
+  var content = msg && (msg.content || msg.reasoning_content || msg.reasoning);
   if (Array.isArray(content)) {
     content = content.map(function(part) {
       if (typeof part === 'string') return part;
@@ -688,6 +808,32 @@ function extractJsonObject(text) {
   return null;
 }
 
+// 小模型输出被截断（finish_reason=length / max_tokens 用尽）时，尽量把 JSON 补全成一个可解析对象
+function repairTruncatedJson(str) {
+  var s = String(str || '');
+  var inStr = false, escaped = false, depthObj = 0, depthArr = 0;
+  for (var i = 0; i < s.length; i++) {
+    var c = s[i];
+    if (inStr) {
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === '{') depthObj++;
+    else if (c === '}') depthObj--;
+    else if (c === '[') depthArr++;
+    else if (c === ']') depthArr--;
+  }
+  var out = s;
+  if (inStr) out += '"';
+  out = out.replace(/,\s*"[^"]*"\s*:\s*"?\s*$/, '').replace(/,\s*$/, '');
+  while (depthArr-- > 0) out += ']';
+  while (depthObj-- > 0) out += '}';
+  return out;
+}
+
 function parseAIJsonResult(data) {
   var content = getChatResponseText(data);
   console.log('[AIFF] Raw (' + content.length + ' chars):', content.slice(0, 400));
@@ -699,6 +845,14 @@ function parseAIJsonResult(data) {
     .trim();
   var jsonStr = extractJsonObject(clean);
   if (!jsonStr) {
+    var braceStart = clean.indexOf('{');
+    if (braceStart >= 0) {
+      try {
+        var repairedOnly = JSON.parse(repairTruncatedJson(clean.slice(braceStart)));
+        console.warn('[AIFF] Recovered truncated JSON');
+        return repairedOnly;
+      } catch (e) {}
+    }
     console.error('[AIFF] No JSON in:', content.slice(0, 400));
     throw new Error('AI returned no valid JSON. Please try again.');
   }
@@ -706,6 +860,11 @@ function parseAIJsonResult(data) {
     console.log('[AIFF] Parsing (' + jsonStr.length + ' chars):', jsonStr.slice(0, 200));
     return JSON.parse(jsonStr);
   } catch (e) {
+    try {
+      var repaired = JSON.parse(repairTruncatedJson(jsonStr));
+      console.warn('[AIFF] Recovered truncated JSON after parse error');
+      return repaired;
+    } catch (e2) {}
     console.error('[AIFF] Parse error:', e.message, '|', jsonStr.slice(0, 400));
     throw new Error('AI JSON parse failed. Please try again.');
   }
@@ -716,12 +875,12 @@ function isCustomApiProvider(provider) {
 }
 
 function isLocalClientHost(hostname) {
-  var h = String(hostname || '').toLowerCase();
-  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+  return isLocalHostName(hostname);
 }
 
 function assertClientAiEndpointAllowed(endpoint) {
   var normalized = normalizeChatCompletionsEndpoint(endpoint);
+  if (!normalized) throw new Error('请先在设置中选择模型服务并填写 API 地址');
   var url;
   try {
     url = new URL(normalized);
@@ -729,8 +888,8 @@ function assertClientAiEndpointAllowed(endpoint) {
     throw new Error('Invalid API endpoint: ' + normalized);
   }
   if (url.protocol === 'https:') return normalized;
-  if (url.protocol === 'http:' && isLocalClientHost(url.hostname)) return normalized;
-  throw new Error('Custom API direct mode requires HTTPS, except localhost/127.0.0.1 local model endpoints.');
+  if (url.protocol === 'http:' && isLocalHostName(url.hostname)) return normalized;
+  throw new Error('自定义 API 直连需要 HTTPS（本机或局域网内的本地模型端点除外）');
 }
 
 async function syncDirectAiUsage(msg, options) {
@@ -837,7 +996,184 @@ function quotePromptValue(value) {
   return String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\s+/g, ' ').trim();
 }
 
-function buildFillPrompt(fields, profile, aiRecommend, surveyMode) {
+function normalizeProfileKey(key) {
+  return String(key || '').toLowerCase().replace(/[\s:：*（）()\-_/\\]+/g, '');
+}
+
+function isSensitiveProfileKey(key) {
+  const raw = String(key || '').toLowerCase();
+  const norm = normalizeProfileKey(key);
+  if (/密码|口令|令牌|密钥|私钥|许可证|激活码|管理员/.test(raw)) return true;
+  return /password|pwd|token|secret|apikey|authorization|bearer|license|licence|privatekey|accesskey|admintoken|adminkey/.test(norm);
+}
+
+function fieldNeedsLocationContext(field) {
+  const hint = [
+    field && field.label,
+    field && field.labelSummary,
+    field && field.questionText,
+    field && field.placeholder,
+    field && field.name,
+    field && field.id,
+  ].filter(Boolean).join(' ').toLowerCase();
+  return /地址|所在地|位置|定位|城市|地区|省份|省市|国家|邮编|邮政|天气|气温|温度|出行|通勤|旅行|旅游|活动|穿衣|address|location|city|region|province|country|postal|zip|weather|temperature|travel|commute|activity/.test(hint);
+}
+
+function shouldAttachLocationContext(msg, fields) {
+  return msg &&
+    msg.locationContext === true &&
+    msg.aiRecommend === true &&
+    msg.surveyMode !== true &&
+    Array.isArray(fields) &&
+    fields.some(fieldNeedsLocationContext);
+}
+
+function weatherCodeText(code) {
+  const map = {
+    0: 'clear',
+    1: 'mainly clear',
+    2: 'partly cloudy',
+    3: 'overcast',
+    45: 'fog',
+    48: 'depositing rime fog',
+    51: 'light drizzle',
+    53: 'moderate drizzle',
+    55: 'dense drizzle',
+    61: 'slight rain',
+    63: 'moderate rain',
+    65: 'heavy rain',
+    71: 'slight snow',
+    73: 'moderate snow',
+    75: 'heavy snow',
+    80: 'rain showers',
+    95: 'thunderstorm',
+  };
+  return map[Number(code)] || ('weather code ' + code);
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(function() { ctrl.abort(); }, timeoutMs || 5000);
+  try {
+    const resp = await fetch(url, { signal: ctrl.signal });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    return await resp.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function sanitizeLocationWeatherContext(ctx) {
+  if (!ctx || typeof ctx !== 'object') return null;
+  const city = String(ctx.city || '').trim();
+  const region = String(ctx.region || '').trim();
+  const country = String(ctx.country || '').trim();
+  if (!city && !region && !country) return null;
+  const weather = ctx.weather && typeof ctx.weather === 'object' ? ctx.weather : {};
+  return {
+    city: city,
+    region: region,
+    country: country,
+    timezone: String(ctx.timezone || '').trim(),
+    weather: {
+      temperature: typeof weather.temperature === 'number' ? weather.temperature : null,
+      windspeed: typeof weather.windspeed === 'number' ? weather.windspeed : null,
+      condition: String(weather.condition || '').trim(),
+    },
+  };
+}
+
+function formatLocationWeatherContext(ctx) {
+  const safe = sanitizeLocationWeatherContext(ctx);
+  if (!safe) return '';
+  const lines = [];
+  const loc = [safe.city, safe.region, safe.country].filter(Boolean).join(', ');
+  if (loc) lines.push('- approximate_location: ' + loc);
+  if (safe.timezone) lines.push('- timezone: ' + safe.timezone);
+  if (safe.weather) {
+    const parts = [];
+    if (typeof safe.weather.temperature === 'number') parts.push(safe.weather.temperature + '°C');
+    if (safe.weather.condition) parts.push(safe.weather.condition);
+    if (typeof safe.weather.windspeed === 'number') parts.push('wind ' + safe.weather.windspeed + ' km/h');
+    if (parts.length) lines.push('- current_weather: ' + parts.join(', '));
+  }
+  return lines.join('\n');
+}
+
+function profileLocationEntries(profile) {
+  const out = [];
+  Object.keys(profile || {}).forEach(function(key) {
+    if (isSensitiveProfileKey(key)) return;
+    const rawKey = String(key || '');
+    const norm = normalizeProfileKey(rawKey);
+    if (!/地址|所在地|位置|城市|地区|省份|省市|国家|邮编|邮政|address|location|city|region|province|country|postal|zip/.test(rawKey.toLowerCase() + ' ' + norm)) return;
+    const value = profile[key];
+    if (value === undefined || value === null || String(value).trim() === '') return;
+    out.push({ key: rawKey, value: String(value).trim() });
+  });
+  return out.slice(0, 6);
+}
+
+function formatProfileLocationContext(profile) {
+  const entries = profileLocationEntries(profile);
+  if (!entries.length) return '';
+  return entries.map(function(e) {
+    const val = e.value.length > 120 ? e.value.slice(0, 120) + '...' : e.value;
+    return '- ' + e.key + ': ' + val;
+  }).join('\n');
+}
+
+async function getLocationWeatherContext() {
+  const cached = await storageGetPromise(chrome.storage.local, [LOCATION_CONTEXT_CACHE_STORAGE_KEY]);
+  const cache = cached[LOCATION_CONTEXT_CACHE_STORAGE_KEY];
+  if (cache && cache.value && Date.now() - (cache.ts || 0) < LOCATION_CONTEXT_CACHE_MS) {
+    return sanitizeLocationWeatherContext(cache.value);
+  }
+  const geo = await fetchJsonWithTimeout('https://ipwho.is/', 5000);
+  if (!geo || geo.success === false) throw new Error((geo && geo.message) || 'IP location lookup failed');
+  const lat = Number(geo.latitude);
+  const lon = Number(geo.longitude);
+  let weather = {};
+  if (isFinite(lat) && isFinite(lon)) {
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + encodeURIComponent(lat) +
+      '&longitude=' + encodeURIComponent(lon) + '&current_weather=true&timezone=auto';
+    const data = await fetchJsonWithTimeout(url, 5000);
+    const current = data && data.current_weather ? data.current_weather : {};
+    weather = {
+      temperature: typeof current.temperature === 'number' ? current.temperature : null,
+      windspeed: typeof current.windspeed === 'number' ? current.windspeed : null,
+      condition: current.weathercode !== undefined ? weatherCodeText(current.weathercode) : '',
+    };
+  }
+  const value = sanitizeLocationWeatherContext({
+    city: geo.city,
+    region: geo.region,
+    country: geo.country,
+    timezone: geo.timezone && (geo.timezone.id || geo.timezone),
+    weather: weather,
+  });
+  if (value) {
+    await storageSetPromise(chrome.storage.local, {
+      [LOCATION_CONTEXT_CACHE_STORAGE_KEY]: { ts: Date.now(), value: value },
+    });
+  }
+  return value;
+}
+
+async function maybeAttachLocationContext(msg, fields) {
+  if (msg && Object.prototype.hasOwnProperty.call(msg, 'locationContextData')) return msg;
+  if (!shouldAttachLocationContext(msg, fields)) return msg;
+  try {
+    const ctx = await getLocationWeatherContext();
+    if (!ctx) return msg;
+    return Object.assign({}, msg, { locationContextData: ctx });
+  } catch (err) {
+    console.warn('[AIFF] location/weather context unavailable:', err && err.message ? err.message : err);
+    return msg;
+  }
+}
+
+function buildFillPrompt(fields, profile, aiRecommend, surveyMode, locationContextData) {
   const fieldDescriptions = fields.map((f, i) => {
     if (surveyMode) {
       const q = f.questionText || f.question || f.label || ('Question ' + i);
@@ -876,16 +1212,24 @@ function buildFillPrompt(fields, profile, aiRecommend, surveyMode) {
   const profileStr = profileEntries.length > 0
     ? profileEntries.map(e => '- ' + e[0] + ': ' + e[1]).join('\n')
     : '(未设置个人信息)';
+  const profileLocationStr = !surveyMode && aiRecommend ? formatProfileLocationContext(profile) : '';
+  const profileLocationBlock = profileLocationStr
+    ? '\n\nProfile Location Context (user-provided; highest priority for location/address fields):\n' + profileLocationStr
+    : '';
+  const locationContextStr = !surveyMode && aiRecommend ? formatLocationWeatherContext(locationContextData) : '';
+  const locationContextBlock = locationContextStr
+    ? '\n\nIP Location/Weather Context (coarse fallback; may reflect ISP/VPN/proxy location; never output the IP):\n' + locationContextStr
+    : '';
 
   const systemPrompt = surveyMode
     ? 'You are answering a survey or exam on behalf of the user. Use the user profile only when it is relevant and safe. When summary and full question text are both present, use the summary to identify the question and the full question text for exact instructions. For single-choice questions return exactly one option label. For multiple-choice return comma-separated option labels. For fill-in or dropdown questions return a concise natural answer or one option label. For rating questions return the option label. All values must be strings. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric question index from the Survey Questions list (Question 0 -> key "0", Question 1 -> key "1", etc.). Never use question text or option text as JSON keys.'
     : (aiRecommend
-      ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. When label_summary and label are both present, use label_summary to identify the field and label for exact instructions. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.'
+      ? 'You are a form-filling assistant. Fill EVERY field with a value. Match profile data where possible. For fields without profile data, invent a realistic value based on the label. For address/city/location fields, user-provided profile location is authoritative and MUST override IP-based location, because IP may reflect ISP, VPN, proxy, or company network exit location. Use IP Location/Weather Context only as a coarse fallback for address, city, region, weather, travel, activity, commute, or local-preference fields when profile location is absent. Do not output or invent the user IP. Do not invent an exact private street address from IP context; use profile address if available, otherwise city/region-level realistic values only. When label_summary and label are both present, use label_summary to identify the field and label for exact instructions. All values must be strings, not arrays. Never leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.'
       : 'You are a form-filling assistant. Match profile data to form fields by label or name. If a matching profile entry exists, use it. When label_summary and label are both present, use label_summary to identify the field and label for exact instructions. All values must be strings. If not, leave empty string. Escape any double quotes or newlines in values. Output ONLY valid JSON between {{JSON}} markers. JSON keys MUST be the numeric field index from the Form Fields list (Field 0 -> key "0", Field 1 -> key "1", etc.). Never use field names, labels, placeholders, or profile keys as JSON keys.');
 
   const userMessage = surveyMode
     ? 'User Profile:\n' + profileStr + '\n\nSurvey/Exam Questions:\n' + fieldDescriptions + '\n\nAnswer every question. Wrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:'
-    : 'User Profile:\n' + profileStr + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
+    : 'User Profile:\n' + profileStr + profileLocationBlock + locationContextBlock + '\n\nForm Fields:\n' + fieldDescriptions + '\n\nWrap ONLY the JSON object in {{JSON}}...{{/JSON}} markers. No other text:';
   return { fieldDescriptions, systemPrompt, userMessage, messages: [
     { role: 'system', content: systemPrompt },
     { role: 'user', content: userMessage },
@@ -921,7 +1265,7 @@ async function mapWithConcurrency(items, limit, worker) {
 }
 
 async function callDirectFillModel(msg, fields) {
-  const prompt = buildFillPrompt(fields, msg.profile || {}, msg.aiRecommend === true, msg.surveyMode === true);
+  const prompt = buildFillPrompt(fields, msg.profile || {}, msg.aiRecommend === true, msg.surveyMode === true, msg.locationContextData);
   console.log('[AIFF] Fields sent to AI:', prompt.fieldDescriptions.slice(0, 500));
   console.log('[AIFF] Fields sent to AI (' + fields.length + '):', prompt.fieldDescriptions.slice(0, 800));
   const directEndpoint = assertClientAiEndpointAllowed(normalizeChatCompletionsEndpoint(msg.apiEndpoint));
@@ -933,6 +1277,7 @@ async function callDirectFillModel(msg, fields) {
 async function callDirectFillModelMaybeChunked(msg) {
   const fields = Array.isArray(msg.fields) ? msg.fields : [];
   const surveyMode = msg.surveyMode === true;
+  msg = await maybeAttachLocationContext(msg, fields);
   const shouldChunk = msg.aiRecommend === true && !surveyMode && fields.length > AI_CHUNK_FIELD_THRESHOLD;
   if (!shouldChunk) return callDirectFillModel(msg, fields);
   const chunks = [];
@@ -940,16 +1285,34 @@ async function callDirectFillModelMaybeChunked(msg) {
     chunks.push({ start: start, fields: fields.slice(start, start + AI_CHUNK_SIZE) });
   }
   console.log('[AIFF] Chunking AI request:', fields.length, 'fields ->', chunks.length, 'chunks');
-  const chunkResults = await mapWithConcurrency(chunks, AI_CHUNK_MAX_PARALLEL, async function(chunk) {
-    const parsed = await callDirectFillModel(Object.assign({}, msg, { fields: chunk.fields }), chunk.fields);
-    return remapChunkResult(parsed, chunk.fields, chunk.start);
+  const chunkResults = [];
+  let firstChunkError = null;
+  await mapWithConcurrency(chunks, AI_CHUNK_MAX_PARALLEL, async function(chunk) {
+    try {
+      const parsed = await callDirectFillModel(Object.assign({}, msg, { fields: chunk.fields }), chunk.fields);
+      chunkResults.push(remapChunkResult(parsed, chunk.fields, chunk.start));
+    } catch (err) {
+      // 分片之间互不牵连：部分分片失败时保留已成功的字段，全部失败才整体降级
+      if (!firstChunkError) firstChunkError = err;
+      console.warn('[AIFF] chunk failed at offset ' + chunk.start + ':', err && err.message ? err.message : err);
+    }
   });
+  if (!chunkResults.length && firstChunkError) throw firstChunkError;
   return Object.assign({}, ...chunkResults);
 }
 
 async function handleCallAI(msg) {
   const normalizedEndpoint = normalizeChatCompletionsEndpoint(msg.apiEndpoint);
-  if (msg.aiRecommend === true && !isCustomApiProvider(msg.apiProvider)) {
+  const fieldsForContext = Array.isArray(msg.fields) ? msg.fields : [];
+  const localTarget = isLocalAiTarget(msg.apiProvider, normalizedEndpoint);
+  if (!String(msg.apiModel || '').trim()) {
+    throw new Error(localTarget
+      ? 'model_missing: 还没有选择本地模型名称，请在设置中点击“检测”读取本机已安装的模型'
+      : 'model_missing: 未选择模型，请先在设置中选择服务商与模型');
+  }
+  msg = await maybeAttachLocationContext(msg, fieldsForContext);
+  // 本地模型：直接请求本机服务，不经过云端推荐代理，也不消耗 AI 推荐额度
+  if (msg.aiRecommend === true && !isCustomApiProvider(msg.apiProvider) && !localTarget) {
     const st = await chrome.storage.sync.get(['licenseKey']);
     const deviceId = await getDeviceId();
     const profileInfo = await getBrowserProfileInfo();
@@ -968,6 +1331,7 @@ async function handleCallAI(msg) {
           apiModel: msg.apiModel,
           fields: msg.fields,
           profile: msg.profile,
+          locationContext: msg.locationContextData || null,
           surveyMode: msg.surveyMode === true,
         }),
       });
@@ -997,7 +1361,7 @@ async function handleCallAI(msg) {
     }
     return data.result;
   }
-  const shouldCheckDirectUsage = msg.aiRecommend === true && isCustomApiProvider(msg.apiProvider);
+  const shouldCheckDirectUsage = msg.aiRecommend === true && isCustomApiProvider(msg.apiProvider) && !localTarget;
   let directEntitlement = null;
   if (shouldCheckDirectUsage) {
     directEntitlement = await syncDirectAiUsage(msg, { requirePro: true });

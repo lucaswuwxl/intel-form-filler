@@ -13,6 +13,9 @@
   let isEnabled = true;
   let dailyCount = 0;
   let previewMode = true;
+  let inlineSuggestSetting = false;
+  let inlineSuggestEnabled = false;
+  let settingsLoaded = false;
   let licenseActive = false;
   let aiTotalUsage = 0;
   let lastRightClickedField = null;
@@ -20,6 +23,7 @@
   let activePreviewCleanup = null;
   const FREE_AI_TOTAL_LIMIT = 10;
   const CUSTOM_PROFILE_FIELD_LIMIT = 100;
+  const INLINE_SUGGEST_DELAY_MS = 1000;
   const DEFAULT_PROFILE_KEYS = ['name', 'email', 'phone', 'company', 'position', 'address', 'website', 'wechat'];
   const FIELD_SELECTOR = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]), textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]';
   // Generic DOM hints for survey/quiz engines. These are semantic markers
@@ -30,13 +34,17 @@
 
   function loadSettings() {
     chrome.storage.sync.get(
-      ['enabled', 'totalCount', 'previewMode', 'licenseActive', 'aiTotalUsage'],
+      ['enabled', 'totalCount', 'previewMode', 'inlineSuggest', 'licenseActive', 'aiTotalUsage'],
       (data) => {
         isEnabled = data.enabled !== false;
         previewMode = data.previewMode !== false;
+        inlineSuggestSetting = data.inlineSuggest === true;
         dailyCount = data.totalCount || 0;
         licenseActive = data.licenseActive === true;
+        inlineSuggestEnabled = inlineSuggestSetting && licenseActive;
         aiTotalUsage = data.aiTotalUsage || 0;
+        settingsLoaded = true;
+        rescheduleInlineSuggestForActiveElement();
       }
     );
   }
@@ -47,7 +55,10 @@
     
     
     if (changes.previewMode) previewMode = changes.previewMode.newValue !== false;
+    if (changes.inlineSuggest) inlineSuggestSetting = changes.inlineSuggest.newValue === true;
     if (changes.licenseActive) licenseActive = changes.licenseActive.newValue === true;
+    if (changes.inlineSuggest || changes.licenseActive) inlineSuggestEnabled = inlineSuggestSetting && licenseActive;
+    if (changes.inlineSuggest || changes.licenseActive || changes.enabled) rescheduleInlineSuggestForActiveElement();
     if (changes.aiTotalUsage) aiTotalUsage = changes.aiTotalUsage.newValue || 0;
   });
 
@@ -244,6 +255,172 @@
       if (value) result[String(i)] = value;
     });
     return result;
+  }
+
+  // ===== 本地档案匹配（不联网，模型不可用时的降级路径）=====
+  const LOCAL_PROVIDER_IDS = ['ollama', 'lmstudio', 'llamacpp', 'vllm', 'local'];
+  const LOCAL_HOST_RE = /^(localhost|::1|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/i;
+  // 档案键 -> 常见表单写法，用于纯本地匹配（不经过模型）
+  const PROFILE_KEY_ALIASES = {
+    name: ['姓名', '名字', '真实姓名', '联系人', '收货人', 'name', 'fullname', 'realname', 'contactname'],
+    email: ['邮箱', '电子邮箱', '电子邮件', '邮件地址', 'email', 'mail'],
+    phone: ['手机', '手机号', '手机号码', '电话', '联系电话', '联系方式', 'mobile', 'phone', 'tel', 'telephone'],
+    company: ['公司', '公司名称', '单位', '单位名称', '企业', '企业名称', 'company', 'organization', 'employer'],
+    position: ['职位', '职务', '岗位', 'position', 'jobtitle', 'title', 'occupation'],
+    address: ['地址', '详细地址', '通讯地址', '收货地址', '所在地址', 'address', 'street', 'addr'],
+    website: ['网站', '个人网站', '个人主页', '主页', '网址', 'website', 'blog', 'homepage', 'url', 'portfolio'],
+    wechat: ['微信', '微信号', 'wechat', 'weixin', 'wx'],
+  };
+
+  function isLocalAiProvider(provider) {
+    return LOCAL_PROVIDER_IDS.indexOf(String(provider || '').toLowerCase()) !== -1;
+  }
+
+  function isLocalAiEndpoint(endpoint) {
+    try {
+      var url = new URL(String(endpoint || '').trim());
+      return LOCAL_HOST_RE.test(url.hostname) || /\.local$/i.test(url.hostname);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function localFieldHintText(field) {
+    if (!field) return '';
+    return normalizeFieldKey([
+      field.labelSummary,
+      field.questionText,
+      field.label,
+      field.placeholder,
+      field.name,
+      field.id,
+    ].filter(Boolean).join(' '));
+  }
+
+  function scoreProfileFieldMatch(fieldNorm, profileKey) {
+    if (!fieldNorm) return 0;
+    var keyNorm = normalizeFieldKey(profileKey);
+    if (!keyNorm) return 0;
+    var candidates = [keyNorm];
+    var aliases = PROFILE_KEY_ALIASES[String(profileKey || '').toLowerCase()];
+    if (aliases) {
+      aliases.forEach(function(alias) { candidates.push(normalizeFieldKey(alias)); });
+    }
+    var best = 0;
+    candidates.forEach(function(candidate) {
+      if (!candidate) return;
+      if (fieldNorm === candidate) best = Math.max(best, 95);
+      else if (candidate.length >= 2 && fieldNorm.indexOf(candidate) !== -1) best = Math.max(best, 80);
+      else if (fieldNorm.length >= 2 && candidate.indexOf(fieldNorm) !== -1) best = Math.max(best, 65);
+    });
+    return best;
+  }
+
+  // 输入类型/命名给出的额外线索：email 输入框优先配 email 档案，避免被 "Email address" 里的 address 抢走
+  function profileFieldTypeBonus(field, profileKey) {
+    var key = String(profileKey || '').toLowerCase();
+    var type = String((field && field.type) || '').toLowerCase();
+    var nameAndId = normalizeFieldKey(((field && field.name) || '') + ' ' + ((field && field.id) || ''));
+    var keyNorm = normalizeFieldKey(profileKey);
+    var bonus = 0;
+    if (type === 'email' && /email|邮箱|邮件|mail/.test(key)) bonus += 30;
+    if (type === 'tel' && /phone|mobile|tel|电话|手机/.test(key)) bonus += 30;
+    if (type === 'url' && /website|url|blog|homepage|网站|主页/.test(key)) bonus += 30;
+    if (keyNorm && nameAndId.indexOf(keyNorm) !== -1) bonus += 10;
+    return bonus;
+  }
+
+  function fieldChoiceOptionsText(field) {
+    return [field && field.options, field && field.radioOptions, field && field.checkboxOptions]
+      .filter(Boolean).join(' ');
+  }
+
+  function isChoiceLikeField(field) {
+    if (!field) return false;
+    if (String(field.tag || '').toLowerCase() === 'select') return true;
+    var t = String(field.type || '').toLowerCase();
+    return t === 'select' || t === 'select-one' || t === 'select-multiple' || t === 'radio' || t === 'checkbox';
+  }
+
+  // 用档案直接凑出填充结果：不联网、不调用模型，敏感字段另由 merge* 补充
+  function buildLocalProfileResult(fields, profile, surveyMode) {
+    var result = {};
+    if (surveyMode) return result;
+    var entries = Object.keys(profile || {}).filter(function(key) {
+      if (isSensitiveProfileKey(key) || isPasswordProfileKey(key)) return false;
+      var value = profile[key];
+      return value !== undefined && value !== null && String(value).trim() !== '';
+    }).map(function(key) {
+      return { key: key, value: String(profile[key]).trim() };
+    });
+    if (!entries.length) return result;
+    (fields || []).forEach(function(field, idx) {
+      if (!field) return;
+      if (isSensitiveFieldDescriptor(field) || isPasswordFieldDescriptor(field)) return;
+      var hint = localFieldHintText(field);
+      if (!hint) return;
+      var bestScore = 0;
+      var bestValue = '';
+      entries.forEach(function(entry) {
+        var baseScore = scoreProfileFieldMatch(hint, entry.key);
+        if (baseScore < 65) return;
+        var score = baseScore + profileFieldTypeBonus(field, entry.key);
+        if (score > bestScore) {
+          bestScore = score;
+          bestValue = entry.value;
+        }
+      });
+      if (bestScore < 65) return;
+      if (isChoiceLikeField(field)) {
+        var optionNorm = normalizeFieldKey(fieldChoiceOptionsText(field));
+        if (!optionNorm) return;
+        if (optionNorm.indexOf(normalizeFieldKey(bestValue)) === -1) return;
+      }
+      result[String(idx)] = bestValue;
+    });
+    return result;
+  }
+
+  function friendlyModelError(message) {
+    var msg = String(message || '');
+    if (/model_missing/.test(msg)) return '还没有选择模型';
+    if (/model_timeout|超时|timed? ?out/i.test(msg)) return '模型响应超时';
+    if (/无法连接本地模型服务/.test(msg)) return '连不上本地模型服务';
+    if (/无法连接|Failed to fetch|NetworkError|ERR_CONNECTION|ECONNREFUSED/i.test(msg)) return '连不上模型服务';
+    if (/Origin 未放行|OLLAMA_ORIGINS/.test(msg)) return '本地模型拒绝了扩展请求（Origin 未放行）';
+    if (/HTTP 401|unauthorized|invalid.{0,12}(api|key)/i.test(msg)) return 'API Key 无效';
+    if (/HTTP 403|forbidden/i.test(msg)) return 'API Key 没有权限';
+    if (/HTTP 404|model.{0,12}not.{0,6}found/i.test(msg)) return '模型或接口地址不存在';
+    if (/HTTP 429|rate.?limit/i.test(msg)) return '请求过于频繁';
+    if (/HTTP 5\d\d|service unavailable|bad gateway/i.test(msg)) return '模型服务暂时不可用';
+    if (/no valid JSON|JSON parse|返回异常|empty/i.test(msg)) return '模型返回内容无法解析';
+    if (/quota_exhausted|rate_limited/i.test(msg)) return 'AI 推荐次数已用完';
+    if (/pro_required|revoked|expired|device_/i.test(msg)) return 'Pro 权益不可用';
+    return '模型调用失败';
+  }
+
+  // 统一的降级出口：模型不可用 / 未配置 / 返回空时，用本地档案把能填的先填了
+  async function finishWithLocalProfile(fields, form, btn, profile, surveyMode, reason) {
+    hideFillLoading();
+    if (surveyMode) return false;
+    const result = buildLocalProfileResult(fields, profile, surveyMode);
+    filterPasswordResults(fields, result, profile);
+    mergePasswordProfileResults(fields, result, profile);
+    filterSensitiveResults(fields, result, profile);
+    mergeSensitiveProfileResults(fields, result, profile);
+    const count = Object.keys(result).length;
+    if (!count) return false;
+    const notice = (reason ? reason + '，' : '') + '已改用本地档案匹配（不联网），共 ' + count + ' 项，请核对后再确认填充';
+    if (previewMode) {
+      await showPreview(fields, result, form, btn, profile, surveyMode, { notice: notice });
+      return true;
+    }
+    applyFill(fields, result, form);
+    autoLearnFromAI(result, profile, fields);
+    incrementDailyCount();
+    attachLearningListener(form);
+    showToast('模型不可用，已用本地档案填充 ' + count + ' 个字段');
+    return true;
   }
 
   function isVisibleControl(el) {
@@ -934,14 +1111,315 @@ function triggerGlow(form) {
     return document.body;
   }
 
+  var inlineSuggestTimer = null;
+  var inlineSuggestSeq = 0;
+  var inlineSuggestTarget = null;
+  var inlineSuggestDropdown = null;
+  var inlineSuggestPositionTarget = null;
+
+  function cancelInlineSuggestTimer() {
+    if (inlineSuggestTimer) clearTimeout(inlineSuggestTimer);
+    inlineSuggestTimer = null;
+  }
+
+  function isInlineSuggestField(el) {
+    if (!el || !el.closest || el.disabled || el.readOnly || isSensitiveField(el)) return false;
+    if (el.isContentEditable) return true;
+    var tag = el.tagName;
+    if (tag === 'TEXTAREA') return true;
+    if (tag !== 'INPUT') return false;
+    var t = String(el.type || 'text').toLowerCase();
+    return ['text', 'email', 'tel', 'url', 'number'].indexOf(t) !== -1;
+  }
+
+  function isElementActuallyVisible(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    var style = window.getComputedStyle(el);
+    if (!style || style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity || 1) === 0) return false;
+    var rect = el.getBoundingClientRect();
+    return rect.width > 1 && rect.height > 1;
+  }
+
+  function rectsAreNear(a, b) {
+    if (!a || !b) return false;
+    var margin = 24;
+    return b.bottom >= a.top - margin &&
+      b.top <= a.bottom + 260 &&
+      b.right >= a.left - margin &&
+      b.left <= a.right + margin;
+  }
+
+  function pageHasOwnSuggestions(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    if (el.getAttribute('list')) return true;
+    var role = String(el.getAttribute('role') || '').toLowerCase();
+    if (role === 'combobox') return true;
+    var ariaAutocomplete = String(el.getAttribute('aria-autocomplete') || '').toLowerCase();
+    if (ariaAutocomplete && ariaAutocomplete !== 'none') return true;
+    if (el.getAttribute('aria-haspopup') && el.getAttribute('aria-haspopup') !== 'false') return true;
+    var controls = (el.getAttribute('aria-controls') || '').trim();
+    if (controls) {
+      var controlled = document.getElementById(controls);
+      if (controlled && isElementActuallyVisible(controlled)) return true;
+    }
+    if (el.getAttribute('aria-expanded') === 'true') return true;
+
+    var container = el.closest('[role="combobox"], .autocomplete, .auto-complete, .autosuggest, .typeahead, .select2, .ant-select, .el-select, .v-select, .react-select, [class*="autocomplete"], [class*="autosuggest"], [class*="typeahead"]');
+    if (container && container !== el) return true;
+
+    var inputRect = el.getBoundingClientRect();
+    var popupSelector = [
+      '[role="listbox"]',
+      '[role="menu"]',
+      '[role="tree"]',
+      '[data-popper-placement]',
+      '.ui-autocomplete',
+      '.autocomplete',
+      '.autosuggest',
+      '.typeahead',
+      '.select2-dropdown',
+      '.ant-select-dropdown',
+      '.el-select-dropdown',
+      '.van-popup',
+      '.v-menu__content',
+      '.react-autosuggest__suggestions-container',
+      '[class*="autocomplete"]',
+      '[class*="autosuggest"]',
+      '[class*="typeahead"]'
+    ].join(',');
+    var popups = Array.prototype.slice.call(document.querySelectorAll(popupSelector));
+    for (var i = 0; i < popups.length; i++) {
+      var popup = popups[i];
+      if (popup.closest && popup.closest('.aff-inline-suggest')) continue;
+      if (!isElementActuallyVisible(popup)) continue;
+      if (rectsAreNear(inputRect, popup.getBoundingClientRect())) return true;
+    }
+    return false;
+  }
+
+  function hideInlineSuggest() {
+    cancelInlineSuggestTimer();
+    inlineSuggestSeq++;
+    inlineSuggestTarget = null;
+    inlineSuggestPositionTarget = null;
+    removeInlineSuggestDropdown();
+  }
+
+  function removeInlineSuggestDropdown() {
+    if (inlineSuggestDropdown && inlineSuggestDropdown.parentNode) {
+      inlineSuggestDropdown.parentNode.removeChild(inlineSuggestDropdown);
+    }
+    inlineSuggestDropdown = null;
+  }
+
+  function positionInlineSuggest(dropdown, target) {
+    if (!dropdown || !target || !target.getBoundingClientRect) return;
+    var rect = target.getBoundingClientRect();
+    var minWidth = Math.max(220, Math.min(420, rect.width || 220));
+    var width = Math.min(Math.max(minWidth, rect.width || minWidth), window.innerWidth - 16);
+    var left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
+    dropdown.style.width = width + 'px';
+    dropdown.style.left = left + window.scrollX + 'px';
+    dropdown.style.top = rect.bottom + window.scrollY + 6 + 'px';
+  }
+
+  function renderInlineSuggest(target, items, form, field) {
+    if (!target || !items || !items.length) return;
+    if (pageHasOwnSuggestions(target)) return;
+    removeInlineSuggestDropdown();
+    inlineSuggestPositionTarget = target;
+    inlineSuggestTarget = target;
+    var dropdown = document.createElement('div');
+    dropdown.className = 'aff-inline-suggest';
+    dropdown.setAttribute('role', 'listbox');
+    dropdown.setAttribute('aria-label', 'AI 推荐内容');
+    items.slice(0, 5).forEach(function(item) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'aff-inline-suggest-item';
+      btn.setAttribute('role', 'option');
+      btn.dataset.value = String(item.value || '');
+      var valueSpan = document.createElement('span');
+      valueSpan.className = 'aff-inline-suggest-value';
+      valueSpan.textContent = String(item.value || '');
+      var sourceSpan = document.createElement('span');
+      sourceSpan.className = 'aff-inline-suggest-source';
+      sourceSpan.textContent = item.source || '推荐';
+      btn.appendChild(valueSpan);
+      btn.appendChild(sourceSpan);
+      btn.addEventListener('mousedown', function(ev) {
+        ev.preventDefault();
+      });
+      btn.addEventListener('click', function() {
+        var value = btn.dataset.value || '';
+        applyFill([field], { '0': value }, form);
+        hideInlineSuggest();
+      });
+      dropdown.appendChild(btn);
+    });
+    document.body.appendChild(dropdown);
+    inlineSuggestDropdown = dropdown;
+    positionInlineSuggest(dropdown, target);
+  }
+
+  function renderInlineSuggestStatus(target, text, pending) {
+    if (!target || !text || pageHasOwnSuggestions(target)) return;
+    removeInlineSuggestDropdown();
+    inlineSuggestPositionTarget = target;
+    inlineSuggestTarget = target;
+    var dropdown = document.createElement('div');
+    dropdown.className = 'aff-inline-suggest aff-inline-suggest-statusbox';
+    dropdown.setAttribute('role', 'status');
+    var status = document.createElement('div');
+    status.className = 'aff-inline-suggest-status' + (pending ? ' aff-inline-suggest-status-pending' : '');
+    if (pending) {
+      var spinner = document.createElement('span');
+      spinner.className = 'aff-inline-suggest-spinner';
+      status.appendChild(spinner);
+    }
+    var copy = document.createElement('span');
+    copy.textContent = text;
+    status.appendChild(copy);
+    dropdown.appendChild(status);
+    document.body.appendChild(dropdown);
+    inlineSuggestDropdown = dropdown;
+    positionInlineSuggest(dropdown, target);
+  }
+
+  function renderTemporaryInlineStatus(target, text) {
+    renderInlineSuggestStatus(target, text, false);
+    var seq = inlineSuggestSeq;
+    setTimeout(function() {
+      if (seq === inlineSuggestSeq && inlineSuggestDropdown && inlineSuggestTarget === target) hideInlineSuggest();
+    }, 2600);
+  }
+
+  function addInlineCandidate(items, value, source) {
+    if (value === undefined || value === null) return;
+    var text = String(value).trim();
+    if (!text) return;
+    var norm = text.toLowerCase();
+    if (items.some(function(item) { return String(item.value || '').trim().toLowerCase() === norm; })) return;
+    items.push({ value: text, source: source });
+  }
+
+  function getInlineProfileSuggestions(field, profile) {
+    var items = [];
+    var fieldNorm = normalizeFieldKey([
+      field && field.label,
+      field && field.questionText,
+      field && field.placeholder,
+      field && field.name,
+      field && field.id
+    ].filter(Boolean).join(' '));
+    if (!fieldNorm) return items;
+    Object.keys(profile || {}).forEach(function(key) {
+      if (isSensitiveProfileKey(key) || isPasswordProfileKey(key)) return;
+      var value = profile[key];
+      if (value === undefined || value === null || String(value).trim() === '') return;
+      var keyNorm = normalizeFieldKey(key);
+      if (!keyNorm) return;
+      if (fieldNorm.indexOf(keyNorm) !== -1 || keyNorm.indexOf(fieldNorm) !== -1) {
+        addInlineCandidate(items, value, '档案');
+      }
+    });
+    return items;
+  }
+
+  function scheduleInlineSuggest(input) {
+    cancelInlineSuggestTimer();
+    inlineSuggestSeq++;
+    if (!settingsLoaded || !isEnabled || !inlineSuggestEnabled || !isInlineSuggestField(input)) {
+      hideInlineSuggest();
+      return;
+    }
+    if (pageHasOwnSuggestions(input)) {
+      hideInlineSuggest();
+      return;
+    }
+    inlineSuggestTarget = input;
+    var seq = inlineSuggestSeq;
+    inlineSuggestTimer = setTimeout(function() {
+      inlineSuggestTimer = null;
+      if (seq !== inlineSuggestSeq || inlineSuggestTarget !== input) return;
+      if (document.activeElement !== input) return;
+      runInlineSuggest(input, seq);
+    }, INLINE_SUGGEST_DELAY_MS);
+  }
+
+  function rescheduleInlineSuggestForActiveElement() {
+    var active = document.activeElement;
+    var input = active && active.closest ? active.closest('input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]') : null;
+    if (input) scheduleInlineSuggest(input);
+  }
+
+  async function runInlineSuggest(input, seq) {
+    try {
+      if (!input || document.activeElement !== input || pageHasOwnSuggestions(input)) return;
+      var form = input.closest('form, [role="form"]') || findSurveyContainer(input) || findFormContainer(input);
+      if (!form) return;
+      var allFields = extractFields(form);
+      var field = pickFieldForElement(allFields, input, form, false);
+      if (!field) return;
+      if (isPasswordFieldDescriptor(field) || isSensitiveFieldDescriptor(field)) return;
+      var localData = await new Promise(function(resolve) {
+        chrome.storage.local.get(['profile', 'apiKey'], function(d) { resolve(d || {}); });
+      });
+      if (seq !== inlineSuggestSeq || document.activeElement !== input) return;
+      var profile = localData.profile || {};
+      var candidates = getInlineProfileSuggestions(field, profile);
+      var storage = await chrome.storage.sync.get(['apiEndpoint', 'apiModel', 'apiProvider', 'locationContext', 'licenseKey']);
+      storage.apiKey = localData.apiKey || '';
+      if (seq !== inlineSuggestSeq || document.activeElement !== input) return;
+      renderInlineSuggestStatus(input, 'AI 检测中...', true);
+      var aiErrorMessage = '';
+      var inlineLocalTarget = isLocalAiProvider(storage.apiProvider);
+      if ((storage.apiKey || inlineLocalTarget) && storage.apiEndpoint) {
+        try {
+          var profileForAI = profileWithoutSensitiveValues(profile);
+          var rawResult = await callAI(storage, [field], profileForAI, true, false);
+          var result = normalizeResultKeys([field], rawResult);
+          filterSensitiveResults([field], result, profile);
+          if (result && result['0'] !== undefined && result['0'] !== null) {
+            candidates = candidates.filter(function(item) { return String(item.value).trim() !== String(result['0']).trim(); });
+            candidates.unshift({ value: String(result['0']).trim(), source: 'AI' });
+          }
+        } catch (err) {
+          var msg = err && err.message ? err.message : String(err || '');
+          aiErrorMessage = inlineSuggestErrorText(msg);
+          console.warn('[AIFF] inline suggest failed:', msg);
+        }
+      } else {
+        aiErrorMessage = '请先配置 API Key';
+      }
+      if (seq !== inlineSuggestSeq || document.activeElement !== input) return;
+      if (candidates.length) {
+        renderInlineSuggest(input, candidates, form, field);
+      } else {
+        renderTemporaryInlineStatus(input, aiErrorMessage || '暂无推荐');
+      }
+    } catch (err) {
+      console.warn('[AIFF] inline suggest error:', err && err.message ? err.message : err);
+    }
+  }
+
+  function inlineSuggestErrorText(message) {
+    var msg = String(message || '');
+    if (/quota_exhausted|rate_limited/.test(msg)) return 'AI 推荐次数已用完';
+    if (/pro_required|license_revoked|license_expired|license_not_activated|device_not_bound|device_mismatch|revoked|expired/.test(msg)) return 'AI 联想需要可用 Pro 权益';
+    if (/api key|authentication|unauthorized|401|403/i.test(msg)) return 'AI 联想请求失败，请检查 API 配置';
+    return 'AI 联想请求失败';
+  }
+
   document.addEventListener('focusin', function(e) {
     if (!isEnabled) return;
-    if (activeForm && activeForm.contains(e.target)) return;
     var input = e.target.closest('input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]');
     if (!input) return;
     var t = input.type;
     if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'reset') return;
     if (isSensitiveField(input)) return;
+    scheduleInlineSuggest(input);
+    if (activeForm && activeForm.contains(e.target)) return;
     var container = input.closest('form, [role="form"]');
     if (!container) container = findSurveyContainer(input);
     if (!container) container = findFormContainer(input);
@@ -960,6 +1438,7 @@ function triggerGlow(form) {
     if (!scrollTicking) {
       requestAnimationFrame(() => {
         if (currentBtn && activeForm) positionButton(currentBtn, activeForm);
+        if (inlineSuggestDropdown && inlineSuggestPositionTarget) positionInlineSuggest(inlineSuggestDropdown, inlineSuggestPositionTarget);
         scrollTicking = false;
       });
       scrollTicking = true;
@@ -968,7 +1447,22 @@ function triggerGlow(form) {
 
   window.addEventListener('resize', () => {
     if (currentBtn && activeForm) positionButton(currentBtn, activeForm);
+    if (inlineSuggestDropdown && inlineSuggestPositionTarget) positionInlineSuggest(inlineSuggestDropdown, inlineSuggestPositionTarget);
   });
+
+  document.addEventListener('input', function(e) {
+    var input = e.target && e.target.closest ? e.target.closest('input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]') : null;
+    if (input && input === inlineSuggestTarget) hideInlineSuggest();
+  }, true);
+
+  document.addEventListener('focusout', function(e) {
+    var target = e.target;
+    setTimeout(function() {
+      if (inlineSuggestDropdown && target === inlineSuggestTarget && !inlineSuggestDropdown.contains(document.activeElement)) {
+        hideInlineSuggest();
+      }
+    }, 120);
+  }, true);
 
   function isFillableElement(el) {
     if (!el || !el.closest) return false;
@@ -1013,6 +1507,7 @@ function triggerGlow(form) {
   // ===== AI Fill Logic =====
   async function handleFill(form, btn, singleEl, surveyModeOverride) {
     const surveyMode = surveyModeOverride !== undefined ? surveyModeOverride : (btn && btn.getAttribute('data-survey') === '1');
+    let fallbackProfile = {};
     const allFields = surveyMode ? extractSurveyFields(form) : extractFields(form);
     let fields = allFields;
     if (singleEl) {
@@ -1035,17 +1530,25 @@ function triggerGlow(form) {
       );
     }, 400);
     try {
-      const storage = await chrome.storage.sync.get(['apiEndpoint','apiModel','apiProvider','aiRecommend','licenseKey']);
+      const storage = await chrome.storage.sync.get(['apiEndpoint','apiModel','apiProvider','aiRecommend','locationContext','licenseKey']);
       const localData = await new Promise(function(resolve) {
         chrome.storage.local.get(['profile', 'apiKey'], function(d) { resolve(d || {}); });
       });
       storage.profile = localData.profile || {};
       storage.apiKey = localData.apiKey || '';
-      if ((!storage.apiKey || !storage.apiEndpoint)) {
-        showToast('请先在扩展设置中配置 API Key', true);
+      const profile = storage.profile || {};
+      fallbackProfile = profile;
+      const localTarget = isLocalAiProvider(storage.apiProvider);
+      const missingConfigReason = !storage.apiEndpoint
+        ? '还没有配置模型服务'
+        : (!storage.apiKey && !localTarget)
+          ? '还没有填写 API Key'
+          : (!String(storage.apiModel || '').trim() ? (localTarget ? '还没有选择本地模型' : '还没有选择模型') : '');
+      if (missingConfigReason) {
+        const filled = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, missingConfigReason);
+        if (!filled) showToast(missingConfigReason + (surveyMode ? '，问卷作答需要模型' : '，档案里也没有可匹配的内容'), true);
         return;
       }
-      const profile = storage.profile || {};
       const profileForAI = profileWithoutSensitiveValues(profile);
       const aiRecommendOn = storage.aiRecommend === true;
       const recommendMode = surveyMode || aiRecommendOn;
@@ -1061,13 +1564,26 @@ function triggerGlow(form) {
         rawResult = await callAI(storage, fields, profileForAI, recommendMode, surveyMode);
       } catch (err) {
         const msg = err && err.message ? err.message : '';
-        if (!surveyMode && recommendMode && aiRecommendOn && /(quota_exhausted|rate_limited|pro_required|license_revoked|license_expired|license_not_activated|device_not_bound|device_mismatch|revoked|expired)/.test(msg)) {
+        const quotaLike = /(quota_exhausted|rate_limited|pro_required|license_revoked|license_expired|license_not_activated|device_not_bound|device_mismatch|revoked|expired)/.test(msg);
+        if (!surveyMode && recommendMode && aiRecommendOn && quotaLike) {
           showToast(/(pro_required|license_revoked|license_expired|license_not_activated|device_not_bound|device_mismatch|revoked|expired)/.test(msg) ? 'Pro 权益不可用，已切换为档案匹配填充' : 'AI 推荐次数已用完，已切换为档案匹配填充', false);
           effectiveRecommendMode = false;
           setFillLoadingText(fillLoading, '\u6b63\u5728\u6539\u7528\u6863\u6848\u5339\u914d...', '\u5df2\u4e3a\u4f60\u5207\u6362\u5230\u53ef\u7528\u65b9\u5f0f');
-          rawResult = await callAI(storage, fields, profileForAI, false, false);
+          try {
+            rawResult = await callAI(storage, fields, profileForAI, false, false);
+          } catch (retryErr) {
+            const retryReason = '模型不可用（' + friendlyModelError(retryErr && retryErr.message) + '）';
+            const filledLocal = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, retryReason);
+            if (!filledLocal) showToast(retryReason + '，档案里也没有可匹配的内容', true);
+            return;
+          }
         } else {
-          throw err;
+          // 任何模型侧失败（连不上、超时、Key 失效、返回无法解析）都不再报错，直接降级本地档案匹配
+          const reason = '模型不可用（' + friendlyModelError(msg) + '）';
+          console.warn('[AIFF] model call failed, falling back to local profile match:', msg);
+          const filledLocal = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, reason);
+          if (!filledLocal) showToast(reason + (surveyMode ? '，问卷作答需要模型' : '，档案里也没有可匹配的内容'), true);
+          return;
         }
       }
       const result = normalizeResultKeys(fields, rawResult);
@@ -1076,7 +1592,8 @@ function triggerGlow(form) {
       filterSensitiveResults(fields, result, profile);
       mergeSensitiveProfileResults(fields, result, profile);
       if (!result || Object.keys(result).length === 0) {
-        showToast('AI 未返回有效结果，请重试', true);
+        const filledLocal = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, '模型没有返回可用结果');
+        if (!filledLocal) showToast('模型没有返回可用结果' + (surveyMode ? '，问卷作答需要模型' : '，档案里也没有可匹配的内容'), true);
         return;
       }
       if (!surveyMode && !effectiveRecommendMode && aiRecommendOn) {
@@ -1102,7 +1619,14 @@ function triggerGlow(form) {
       }
     } catch (err) {
       console.error('AI Form Filler error:', err);
-      showToast('填充失败: ' + (err.message || '未知错误'), true);
+      // 兜底：连异常分支也优先尝试本地档案匹配，避免用户只看到一个红色报错
+      let filledLocal = false;
+      try {
+        filledLocal = await finishWithLocalProfile(fields, form, btn, fallbackProfile, surveyMode, '模型不可用（' + friendlyModelError(err && err.message) + '）');
+      } catch (fallbackErr) {
+        console.warn('[AIFF] local fallback failed:', fallbackErr && fallbackErr.message ? fallbackErr.message : fallbackErr);
+      }
+      if (!filledLocal) showToast('填充失败: ' + ((err && err.message) || '未知错误'), true);
     } finally {
       clearTimeout(loadingStage);
       hideFillLoading(fillLoading);
@@ -1120,6 +1644,7 @@ function triggerGlow(form) {
           apiProvider: storage.apiProvider,
           apiKey: storage.apiKey,
           apiModel: storage.apiModel,
+          locationContext: storage.locationContext === true,
           fields: fields,
           profile: profile,
           surveyMode: surveyMode === true,
@@ -1683,7 +2208,7 @@ function triggerGlow(form) {
       if (typeof onClose === 'function') onClose();
     });
   }
-  function showPreview(fields, result, form, btn, profile, surveyMode) {
+  function showPreview(fields, result, form, btn, profile, surveyMode, opts) {
     return new Promise(function(resolve) {
       const overlay = document.createElement('div');
       overlay.className = 'aff-preview-overlay';
@@ -1720,8 +2245,11 @@ function triggerGlow(form) {
           copyButton +
           '</div>';
       }
+      var noticeText = opts && opts.notice ? String(opts.notice) : '';
       overlay.innerHTML = '<div class="aff-preview">' +
-        '<h3><span class="aff-drag-grip">⠿</span>' + (surveyMode ? '问卷/试卷作答预览' : '预览填充内容') + '</h3>' + itemsHtml +
+        '<h3><span class="aff-drag-grip">⠿</span>' + (surveyMode ? '问卷/试卷作答预览' : '预览填充内容') + '</h3>' +
+        (noticeText ? '<div class="aff-preview-notice">' + escapeHtml(noticeText) + '</div>' : '') +
+        itemsHtml +
         '<div class="aff-preview-actions">' +
         '<button id="aff-cancel">取消</button>' +
         '<button id="aff-confirm" class="aff-primary">确认填充</button>' +

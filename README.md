@@ -12,7 +12,10 @@
 - **敏感字段本地直填** — 档案里的 token、密钥、API Key 等敏感词条只在本机匹配对应输入框后直接回填，值不会发送给 AI；预览中以掩码显示
 - **快捷键** — `Ctrl+Shift+X` 一键填充当前表单（可在 `chrome://extensions/shortcuts` 自定义）
 - **多模型兼容** — 支持所有 OpenAI 兼容 API
-- **服务商配置记忆** — 切换 DeepSeek / OpenAI / 自定义 API 时分别保留 endpoint、模型和 Key 草稿，DeepSeek 默认模型为 `deepseek-v4-flash`
+- **本地模型接入** — 内置 Ollama / LM Studio / llama.cpp / vLLM 预设，填好地址即可用，**不需要 API Key**、数据不出本机、不消耗免费 AI 推荐次数
+- **模型列表检测** — 设置页「检测模型」一键读取本机已安装模型（`/v1/models`，本地服务兜底 `/api/tags`），不用手记模型名
+- **模型不可用自动降级** — 连不上、超时（默认 120s，本地模型 180s）、Key 失效、限流或返回无法解析时，不再弹报错，自动改用**本地档案匹配**把能填的字段先填好，并在预览顶部标明原因
+- **服务商配置记忆** — 切换 DeepSeek / OpenAI / 自定义 API / 本地模型时分别保留 endpoint、模型和 Key 草稿，DeepSeek 默认模型为 `deepseek-v4-flash`
 - **下拉框智能匹配** — 对于 select 控件，自动按文本或值匹配选项
 - **问卷/试卷智能作答** — 自动识别问卷、调查、试卷页面，按题提取题目和选项，AI 生成答案后预览并回填
 - **大表单并发推荐** — 字段较多时自动分片并发请求 AI，再按原字段顺序合并结果，减少等待时间
@@ -51,7 +54,19 @@
 | DeepSeek | `https://api.deepseek.com/chat/completions` | `deepseek-v4-flash` |
 | OpenAI | `https://api.openai.com/v1/chat/completions` | `gpt-4o-mini` |
 | 阿里百炼 | `https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions` | `qwen-plus` |
-| Ollama (本地) | `http://localhost:11434/v1/chat/completions` | `qwen2.5:7b` |
+| Ollama (本地) | `http://127.0.0.1:11434/v1/chat/completions` | `qwen2.5:7b`（点「检测模型」自动读取已安装模型） |
+| LM Studio (本地) | `http://127.0.0.1:1234/v1/chat/completions` | 已加载的模型 id |
+| llama.cpp (本地) | `http://127.0.0.1:8080/v1/chat/completions` | 启动时 `-m` 指定的模型名 |
+| vLLM (本地) | `http://127.0.0.1:8000/v1/chat/completions` | 服务加载的模型名 |
+
+### 本地模型使用要点
+
+1. 先在设置里把「服务商」切到 Ollama / LM Studio / llama.cpp / vLLM，API Key 留空即可保存。
+2. 选好本地服务商后会自动读一次本机模型列表，模型名以下拉框呈现，直接选就行；列表里没有想要的模型（或服务没启动、读不到列表）时，界面静默退回输入框，手动填模型名即可，不会弹错误打扰。也可随时点「检测模型」重新读取，或点「手动输入」切回输入框。
+3. 本地模型部署在局域网其他机器时，地址填 `http://192.168.x.x:11434/v1/chat/completions` 也能直连（扩展只对私有网段的 http 地址放行）。
+4. 本地模型模式不经过云端授权代理、不计入 AI 推荐次数，AI 推荐可以无限制使用。
+5. 模型没启动或加载失败时，填充会自动降级为本地档案匹配，不会报错中断。
+6. 本地模式会自动关闭 thinking 模型的思考过程（请求带 `reasoning_effort: "none"`）。同一张 8 字段表单，qwen3.5:4b 开着思考约 14 秒，关掉约 2 秒，填充结果一致；Ollama 还会带 `keep_alive: 30m` 常驻模型，避免空闲后重新加载。
 
 自定义中转站建议优先填写 `https://中转站域名/v1` 或其文档给出的完整 `/chat/completions` 地址。插件会自动补全常见 base URL，并在模型服务拒绝 `temperature`、`max_tokens`、system role 等参数时自动降级重试。
 
@@ -97,6 +112,15 @@
 或直接按 `Ctrl+Shift+X` 快捷键触发。
 
 ## 版本更新
+
+### v1.5.0
+
+- 新增本地模型接入：内置 Ollama / LM Studio / llama.cpp / vLLM 预设，无需 API Key、数据不出本机、不消耗 AI 推荐额度；支持局域网私有网段的 http 直连。
+- 设置页新增「检测模型」：读取 `/v1/models`，本地服务兜底 Ollama `/api/tags`，切换本地服务商时自动探测，模型名可直接从下拉列表选。
+- 模型不可用时自动降级：连不上、超时、Key 失效、限流、返回无法解析或结果为空时，改为本地档案匹配填充，预览顶部说明降级原因，不再只弹红色报错。
+- 模型请求增加超时保护（云端 120s、本地 180s），避免本地模型卡死时一直转圈。
+- 大表单分片改为容错合并：部分分片失败时保留成功的字段，全部失败才整体降级。
+- 未配置 Key / 未选择模型时直接走本地档案匹配，而不是提示「请先配置 API Key」。
 
 ### v1.4.1
 

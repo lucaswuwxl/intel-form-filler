@@ -49,10 +49,11 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    chrome.storage.sync.get(['apiEndpoint'], (d2) => {
+    chrome.storage.sync.get(['apiEndpoint', 'apiProvider'], (d2) => {
       chrome.storage.local.get(['profile', 'apiKey'], (lp) => {
-        const hasApi = !!(lp.apiKey && d2.apiEndpoint);
-        as.textContent = hasApi ? '已配置' : '未配置';
+        var localProvider = ['ollama', 'lmstudio', 'llamacpp', 'vllm', 'local'].indexOf(String(d2.apiProvider || '')) !== -1;
+        const hasApi = !!(d2.apiEndpoint && (lp.apiKey || localProvider));
+        as.textContent = hasApi ? (localProvider ? '本地模型' : '已配置') : '未配置';
         as.className = hasApi ? '' : 'muted';
         const profile = lp.profile || {};
         const count = Object.values(profile).filter(v => v).length;

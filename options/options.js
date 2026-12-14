@@ -13,6 +13,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const ar = document.getElementById('aiRecommend');
   const lm = document.getElementById('learningMode');
   const pm = document.getElementById('previewMode');
+  const locationContext = document.getElementById('locationContext');
+  const inlineSuggest = document.getElementById('inlineSuggest');
   const licKey = document.getElementById('licenseKey');
   const actBtn = document.getElementById('activateBtn');
   const licMsg = document.getElementById('licenseMsg');
@@ -29,8 +31,40 @@ document.addEventListener('DOMContentLoaded', () => {
     openai:   { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' },
     zhipu:    { url: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4-flash' },
     moonshot: { url: 'https://api.moonshot.cn/v1/chat/completions', model: 'moonshot-v1-8k' },
+    ollama:   { url: 'http://127.0.0.1:11434/v1/chat/completions', model: '', local: true },
+    lmstudio: { url: 'http://127.0.0.1:1234/v1/chat/completions', model: '', local: true },
+    llamacpp: { url: 'http://127.0.0.1:8080/v1/chat/completions', model: '', local: true },
+    vllm:     { url: 'http://127.0.0.1:8000/v1/chat/completions', model: '', local: true },
     custom:   { url: '', model: '' },
   };
+
+  const LOCAL_PROVIDERS = ['ollama', 'lmstudio', 'llamacpp', 'vllm'];
+
+  function isLocalProvider(provider) {
+    return LOCAL_PROVIDERS.indexOf(String(provider || '')) !== -1;
+  }
+
+  function isLocalHostName(hostname) {
+    const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+    if (!h) return false;
+    if (h === 'localhost' || h === '::1' || /^127\./.test(h)) return true;
+    if (/\.local$/.test(h)) return true;
+    if (/^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+    return false;
+  }
+
+  function isLocalEndpointUrl(endpoint) {
+    try {
+      return isLocalHostName(new URL(normalizeChatCompletionsEndpoint(endpoint)).hostname);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 服务商是否需要手填 API 地址：自定义全部手填，本地模型允许改端口/局域网地址
+  function providerShowsEndpoint(provider) {
+    return provider === 'custom' || isLocalProvider(provider);
+  }
 
   let currentProvider = '';
   let providerConfigs = {};
@@ -73,10 +107,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (provider !== 'custom') {
       const endpointProvider = providerByDefaultEndpoint(endpoint);
       const modelProvider = providerByDefaultModel(model);
-      if (!endpoint || (endpointProvider && endpointProvider !== provider)) {
+      if (endpointProvider && endpointProvider !== provider) {
+        endpoint = defaultsForProvider.url || '';
+      } else if (!endpoint) {
         endpoint = defaultsForProvider.url || '';
       }
-      if (!model || (modelProvider && modelProvider !== provider)) {
+      if (modelProvider && modelProvider !== provider) {
+        model = defaultsForProvider.model || '';
+      } else if (!model && !isLocalProvider(provider)) {
         model = defaultsForProvider.model || '';
       }
     }
@@ -115,17 +153,41 @@ document.addEventListener('DOMContentLoaded', () => {
     apiConfigTimer = setTimeout(() => rememberCurrentProviderConfig(false), 250);
   }
 
+  function updateProviderHints(provider) {
+    const local = isLocalProvider(provider);
+    document.getElementById('customUrlField').style.display = providerShowsEndpoint(provider) ? '' : 'none';
+    document.getElementById('localKeyHint').style.display = local ? '' : 'none';
+    ak.placeholder = local ? '本地模型无需填写' : 'sk-...';
+    const hint = document.getElementById('endpointHint');
+    if (!hint) return;
+    if (local) {
+      const defaultUrl = providerDefaults(provider).url || '';
+      hint.textContent = '默认 ' + defaultUrl + '。改了端口或部署在局域网其他机器时在这里改，例如 http://192.168.1.8:11434。';
+    } else if (provider === 'custom') {
+      hint.textContent = '填 https://中转站域名/v1 或完整的 /chat/completions 地址。';
+    } else {
+      hint.textContent = '';
+    }
+  }
+
   function applyProviderConfig(provider) {
     const cfg = getStoredProviderConfig(provider);
     providerConfigs[provider] = cfg;
     persistProviderConfigs();
-    document.getElementById('customUrlField').style.display = ap.value === 'custom' ? '' : 'none';
     const defaultsForProvider = providerDefaults(provider);
+    updateProviderHints(provider);
     ae.placeholder = defaultsForProvider.url || '';
     am.placeholder = defaultsForProvider.model || 'model-name';
     ae.value = cfg.apiEndpoint;
     am.value = cfg.apiModel;
     ak.value = cfg.apiKey;
+    resetDetectResult();
+    modelManualMode = false;
+    showModelInputMode();
+    // 本地模型：选中即自动读一次本机模型列表，省掉手记模型名
+    if (isLocalProvider(provider) || isLocalEndpointUrl(cfg.apiEndpoint)) {
+      detectModels({ silent: true });
+    }
   }
 
   ap.addEventListener('change', () => {
@@ -134,6 +196,29 @@ document.addEventListener('DOMContentLoaded', () => {
     applyProviderConfig(currentProvider);
     tr.textContent = '';
     tr.className = 'test-result';
+  });
+
+  document.getElementById('detectModelsBtn').addEventListener('click', () => {
+    modelManualMode = false;
+    detectModels({});
+  });
+  const modelSelect = document.getElementById('apiModelSelect');
+  if (modelSelect) {
+    modelSelect.addEventListener('change', () => {
+      am.value = modelSelect.value;
+      scheduleRememberCurrentProviderConfig();
+    });
+  }
+  const modelManualBtn = document.getElementById('modelManualBtn');
+  if (modelManualBtn) {
+    modelManualBtn.addEventListener('click', () => {
+      showModelInputMode(true);
+      am.focus();
+      am.select();
+    });
+  }
+  ae.addEventListener('change', () => {
+    if (isLocalProvider(ap.value) || isLocalEndpointUrl(ae.value)) detectModels({ silent: true });
   });
 
   [ae, am, ak].forEach((el) => el.addEventListener('input', scheduleRememberCurrentProviderConfig));
@@ -153,7 +238,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   chrome.storage.sync.get([
     'apiEndpoint', 'apiKey', 'apiModel', 'apiProvider',
-    'previewMode', 'learningMode', 'aiRecommend', 'licenseKey', 'licenseActive'
+    'previewMode', 'learningMode', 'aiRecommend', 'locationContext', 'inlineSuggest', 'licenseKey', 'licenseActive'
   ], (data) => {
     const defaultProvider = Object.keys(PROVIDERS)[0];
     const explicitProvider = PROVIDERS[data.apiProvider] ? data.apiProvider : '';
@@ -161,17 +246,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const savedProvider = explicitProvider || inferredProvider || defaultProvider;
     ar.checked = data.aiRecommend === true;
     if (data.licenseKey) licKey.value = data.licenseKey;
-    if (data.licenseActive) {
+    const active = data.licenseActive === true;
+    if (active) {
       licMsg.textContent = '✔ Pro 已激活';
       licMsg.className = 'test-result success';
       actBtn.textContent = '已激活';
       actBtn.disabled = true;
-      updateProUI(true);
-    } else {
-      updateProUI(false);
     }
     lm.checked = data.learningMode !== false;
     pm.checked = data.previewMode !== false;
+    locationContext.checked = data.locationContext === true;
+    inlineSuggest.checked = active && data.inlineSuggest === true;
+    updateProUI(active);
 
     chrome.storage.local.get(['profile', 'apiKey', 'apiProviderConfigs'], (lp) => {
       providerConfigs = lp.apiProviderConfigs && typeof lp.apiProviderConfigs === 'object' ? lp.apiProviderConfigs : {};
@@ -289,6 +375,151 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  let detectSeq = 0;
+
+  function resetDetectResult() {
+    const el = document.getElementById('detectResult');
+    if (el) { el.textContent = ''; el.className = 'test-result'; }
+  }
+
+  // 模型名称控件有两种形态：读到模型列表用下拉框，读不到就用输入框手动填
+  // 用户点过「手动输入」后就一直保留输入框，别被后台自动探测又切回下拉框
+  let modelManualMode = false;
+
+  function showModelInputMode(userInitiated) {
+    if (userInitiated) modelManualMode = true;
+    const selectRow = document.getElementById('modelSelectRow');
+    const inputRow = document.getElementById('modelInputRow');
+    if (selectRow) selectRow.style.display = 'none';
+    if (inputRow) inputRow.style.display = '';
+  }
+
+  function renderModelSelect(ids) {
+    const selectRow = document.getElementById('modelSelectRow');
+    const inputRow = document.getElementById('modelInputRow');
+    const select = document.getElementById('apiModelSelect');
+    if (modelManualMode || !select || !selectRow || !inputRow || !ids || !ids.length) {
+      showModelInputMode();
+      return;
+    }
+    const current = am.value.trim();
+    const list = ids.slice();
+    if (current && list.indexOf(current) === -1) list.unshift(current);
+    select.innerHTML = '';
+    list.forEach((id) => {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = id;
+      select.appendChild(opt);
+    });
+    select.value = current || list[0];
+    if (!current) {
+      am.value = select.value;
+      scheduleRememberCurrentProviderConfig();
+    }
+    inputRow.style.display = 'none';
+    selectRow.style.display = '';
+  }
+
+  function resetDetectResult() {
+    const el = document.getElementById('detectResult');
+    if (!el) return;
+    el.textContent = '';
+    el.className = 'test-result';
+  }
+
+  function modelsEndpointFrom(endpoint) {
+    const normalized = normalizeChatCompletionsEndpoint(endpoint);
+    return String(normalized || '').replace(/\/chat\/completions$/i, '/models');
+  }
+
+  async function fetchJsonQuiet(url, timeoutMs, headers) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal, headers: headers || {} });
+      if (!res.ok) return null;
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function collectModelIds(payload) {
+    const out = [];
+    const push = (v) => {
+      if (v && typeof v === 'string' && out.indexOf(v) === -1) out.push(v);
+    };
+    if (!payload) return out;
+    (payload.data || []).forEach((m) => push(m && (m.id || m.name || m.model)));
+    (payload.models || []).forEach((m) => push(typeof m === 'string' ? m : (m && (m.name || m.id || m.model))));
+    return out;
+  }
+
+  // 读取服务可用模型：优先 OpenAI 兼容 /v1/models，本地服务再兜底 Ollama 的 /api/tags
+  async function detectModels(opts) {
+    const options = opts || {};
+    const resultEl = document.getElementById('detectResult');
+    const endpoint = normalizeChatCompletionsEndpoint(ae.value || providerDefaults(ap.value).url);
+    if (!endpoint) {
+      if (!options.silent && resultEl) { resultEl.textContent = '请先填写 API 地址'; resultEl.className = 'test-result error'; }
+      return [];
+    }
+    const seq = ++detectSeq;
+    if (resultEl) {
+      if (options.silent) { resultEl.textContent = ''; resultEl.className = 'test-result'; }
+      else { resultEl.textContent = '读取中...'; resultEl.className = 'test-result'; }
+    }
+    const key = ak.value.trim();
+    const authHeaders = key ? { Authorization: 'Bearer ' + key } : {};
+    let ids = [];
+    try {
+      ids = collectModelIds(await fetchJsonQuiet(modelsEndpointFrom(endpoint), 5000, authHeaders));
+    } catch (e) {}
+    if (!ids.length) {
+      try {
+        const origin = new URL(endpoint).origin;
+        ids = collectModelIds(await fetchJsonQuiet(origin + '/api/tags', 4000));
+      } catch (e) {}
+    }
+    if (seq !== detectSeq) return ids;
+    const localTarget = isLocalProvider(ap.value) || isLocalEndpointUrl(endpoint);
+    // 本地模型列表里常常混着 embedding / rerank 模型，它们不能对话，剔掉免得用户选错
+    let chatIds = ids;
+    if (localTarget && ids.length > 1) {
+      const usable = ids.filter((id) => !/embed|rerank|reranker/i.test(String(id)));
+      if (usable.length) chatIds = usable;
+    }
+    const list = document.getElementById('modelOptions');
+    if (list) {
+      list.innerHTML = chatIds.map((id) => '<option value="' + escapeAttr(id) + '"></option>').join('');
+    }
+    if (localTarget && chatIds.length) {
+      renderModelSelect(chatIds);
+    } else {
+      // 读不到模型列表就静默退回手动输入，不打扰用户
+      showModelInputMode();
+    }
+    if (chatIds.length) {
+      if (!am.value.trim()) {
+        am.value = chatIds[0];
+        scheduleRememberCurrentProviderConfig();
+      }
+      if (resultEl) {
+        resultEl.textContent = localTarget
+          ? '✔ 读取到 ' + chatIds.length + ' 个模型，可在下拉框选择'
+          : '✔ 读取到 ' + chatIds.length + ' 个模型，可点输入框选择';
+        resultEl.className = 'test-result success';
+      }
+    } else if (!options.silent && resultEl) {
+      resultEl.textContent = localTarget
+        ? '✘ 没读到模型，请确认本地服务已启动（如 ollama serve）后重试'
+        : '✘ 该服务不返回模型列表，手动填写模型名即可';
+      resultEl.className = 'test-result error';
+    }
+    return ids;
+  }
+
   function compactErrorBody(text) {
     var s = String(text || '').replace(/\s+/g, ' ').trim();
     try {
@@ -318,17 +549,31 @@ document.addEventListener('DOMContentLoaded', () => {
     ];
   }
 
-  async function testCompatibleChatCompletion(endpoint, apiKey, model) {
+  async function testCompatibleChatCompletion(endpoint, apiKey, model, isLocal) {
     var url = normalizeChatCompletionsEndpoint(endpoint);
     var variants = buildChatRequestVariants(model, 'Say "ok" only.');
+    var headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
     var errors = [];
     for (var i = 0; i < variants.length; i++) {
       var variant = variants[i];
-      var res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
-        body: JSON.stringify(variant.body),
-      });
+      var ctrl = new AbortController();
+      var timer = setTimeout(function() { ctrl.abort(); }, isLocal ? 60000 : 30000);
+      var res;
+      try {
+        res = await fetch(url, {
+          method: 'POST',
+          headers: headers,
+          body: JSON.stringify(variant.body),
+          signal: ctrl.signal,
+        });
+      } catch (e) {
+        clearTimeout(timer);
+        var aborted = e && (e.name === 'AbortError' || /aborted/i.test(String(e.message || '')));
+        if (aborted) return { ok: false, url: url, error: '连接超时，模型没有在限定时间内返回' };
+        throw new Error((isLocal ? '连不上本地模型服务，请确认已启动（如 ollama serve）: ' : '连不上该服务，请检查网络或地址: ') + (e && e.message ? e.message : e));
+      }
+      clearTimeout(timer);
       if (res.ok) return { ok: true, url: url };
       var text = await res.text();
       errors.push('HTTP ' + res.status + ' (' + variant.name + '): ' + compactErrorBody(text));
@@ -346,10 +591,12 @@ document.addEventListener('DOMContentLoaded', () => {
   tb.addEventListener('click', async () => {
     tr.textContent = '测试中...';
     tr.className = 'test-result';
-    const ep = normalizeChatCompletionsEndpoint(ae.value), key = ak.value.trim(), model = am.value.trim();
-    if (!ep || !key) { tr.textContent = '请填写 API 地址和 Key'; tr.className = 'test-result error'; return; }
+    const ep = normalizeChatCompletionsEndpoint(ae.value || providerDefaults(ap.value).url), key = ak.value.trim(), model = am.value.trim();
+    const local = isLocalProvider(ap.value) || isLocalEndpointUrl(ep);
+    if (!ep || (!key && !local)) { tr.textContent = '请填写 API 地址和 Key'; tr.className = 'test-result error'; return; }
+    if (!model) { tr.textContent = '请先填写或检测出模型名称'; tr.className = 'test-result error'; return; }
     try {
-      const res = await testCompatibleChatCompletion(ep, key, model);
+      const res = await testCompatibleChatCompletion(ep, key, model, local);
       if (res.ok) {
         ae.value = res.url;
         rememberCurrentProviderConfig(false);
@@ -476,18 +723,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const addBtnEl = document.getElementById('addCustomBtn');
     const arCb = document.getElementById('aiRecommend');
     const lmCb = document.getElementById('learningMode');
+    const inlineSuggestCb = document.getElementById('inlineSuggest');
     if (active) {
       if (lockEl) lockEl.style.display = 'none';
       if (customDiv) customDiv.style.display = '';
       if (addBtnEl) addBtnEl.style.display = '';
       if (arCb) arCb.disabled = false;
       if (lmCb) lmCb.disabled = false;
+      if (inlineSuggestCb) inlineSuggestCb.disabled = false;
     } else {
       if (lockEl) lockEl.style.display = '';
       if (customDiv) customDiv.style.display = '';
       if (addBtnEl) addBtnEl.style.display = '';
       if (arCb) arCb.disabled = false;
       if (lmCb) { lmCb.disabled = true; lmCb.checked = false; }
+      if (inlineSuggestCb) { inlineSuggestCb.disabled = true; inlineSuggestCb.checked = false; }
     }
     updateCustomQuotaUI();
   }
@@ -506,10 +756,11 @@ document.addEventListener('DOMContentLoaded', () => {
       keys.slice(customLimit).forEach(function(k) { delete customFields[k]; });
     }
     Object.assign(profile, customFields);
-    const normalizedEndpoint = normalizeChatCompletionsEndpoint(ae.value);
+    const normalizedEndpoint = normalizeChatCompletionsEndpoint(ae.value || providerDefaults(ap.value).url);
     ae.value = normalizedEndpoint;
     currentProvider = ap.value;
     providerConfigs[currentProvider] = readCurrentProviderConfig(true);
+    const localMode = isLocalProvider(currentProvider) || isLocalEndpointUrl(normalizedEndpoint);
     chrome.storage.sync.set({
       apiEndpoint: normalizedEndpoint,
       apiModel: am.value.trim(),
@@ -517,16 +768,20 @@ document.addEventListener('DOMContentLoaded', () => {
       previewMode: pm.checked,
       learningMode: lm.checked,
       aiRecommend: ar.checked,
+      locationContext: locationContext.checked,
+      inlineSuggest: isPro && inlineSuggest.checked,
     });
     chrome.storage.sync.remove(['apiKey']);
     chrome.storage.local.set({ profile: profile, apiKey: ak.value.trim(), apiProviderConfigs: providerConfigs }, () => {
-      sm.textContent = '✔ 已保存';
+      sm.textContent = (!ak.value.trim() && !localMode)
+        ? '✔ 已保存（未填 Key，将只做本地档案匹配）'
+        : (!am.value.trim() ? '✔ 已保存（还没选模型，点“检测模型”读取本机模型）' : '✔ 已保存');
       sm.classList.add('visible');
-      setTimeout(() => sm.classList.remove('visible'), 2000);
+      setTimeout(() => sm.classList.remove('visible'), 2400);
     });
   });
 
-  [pm].forEach((el) => el.addEventListener('change', () => sb.click()));
+  [pm, locationContext, inlineSuggest].forEach((el) => el.addEventListener('change', () => sb.click()));
 
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.profile) location.reload();

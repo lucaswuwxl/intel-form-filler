@@ -59,3 +59,7 @@ footer{text-align:center;font-size:11px;color:#444;line-height:1.8}
 select#apiProvider{width:100%;padding:8px 10px;background:#0e0e1a;border:1px solid #2a2a3e;border-radius:6px;color:#e0e0e0;font-size:13px;font-family:inherit;outline:none;cursor:pointer}
 select#apiProvider:focus{border-color:#5a5aff}
 select#apiProvider option{background:#1a1a2e;color:#e0e0e0}
+
+select#apiModelSelect{flex:1;min-width:0;padding:8px 10px;background:#0e0e1a;border:1px solid #2a2a3e;border-radius:6px;color:#e0e0e0;font-size:13px;font-family:inherit;outline:none;cursor:pointer}
+select#apiModelSelect:focus{border-color:#5a5aff}
+select#apiModelSelect option{background:#1a1a2e;color:#e0e0e0}
