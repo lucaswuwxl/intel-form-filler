@@ -276,6 +276,25 @@
     return LOCAL_PROVIDER_IDS.indexOf(String(provider || '').toLowerCase()) !== -1;
   }
 
+  // AI 是否可用统一问后台（background.resolveAiConfig），避免每个功能各写一套 Key 判断
+  function getAiConfigStatus() {
+    return new Promise(function(resolve) {
+      try {
+        chrome.runtime.sendMessage({ type: 'aiConfigStatus' }, function(response) {
+          if (chrome.runtime.lastError || !response || !response.status) { resolve(null); return; }
+          resolve(response.status);
+        });
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  }
+
+  function aiConfigProblemText(status) {
+    if (status && status.reasonText) return status.reasonText;
+    return '还没有配置模型服务';
+  }
+
   function isLocalAiEndpoint(endpoint) {
     try {
       var url = new URL(String(endpoint || '').trim());
@@ -1373,8 +1392,9 @@ function triggerGlow(form) {
       if (seq !== inlineSuggestSeq || document.activeElement !== input) return;
       renderInlineSuggestStatus(input, 'AI 检测中...', true);
       var aiErrorMessage = '';
-      var inlineLocalTarget = isLocalAiProvider(storage.apiProvider);
-      if ((storage.apiKey || inlineLocalTarget) && storage.apiEndpoint) {
+      var inlineStatus = await getAiConfigStatus();
+      if (seq !== inlineSuggestSeq || document.activeElement !== input) return;
+      if (inlineStatus && inlineStatus.ready) {
         try {
           var profileForAI = profileWithoutSensitiveValues(profile);
           var rawResult = await callAI(storage, [field], profileForAI, true, false);
@@ -1390,7 +1410,7 @@ function triggerGlow(form) {
           console.warn('[AIFF] inline suggest failed:', msg);
         }
       } else {
-        aiErrorMessage = '请先配置 API Key';
+        aiErrorMessage = aiConfigProblemText(inlineStatus);
       }
       if (seq !== inlineSuggestSeq || document.activeElement !== input) return;
       if (candidates.length) {
@@ -1539,11 +1559,9 @@ function triggerGlow(form) {
       const profile = storage.profile || {};
       fallbackProfile = profile;
       const localTarget = isLocalAiProvider(storage.apiProvider);
-      const missingConfigReason = !storage.apiEndpoint
-        ? '还没有配置模型服务'
-        : (!storage.apiKey && !localTarget)
-          ? '还没有填写 API Key'
-          : (!String(storage.apiModel || '').trim() ? (localTarget ? '还没有选择本地模型' : '还没有选择模型') : '');
+      const aiStatus = await getAiConfigStatus();
+      // 状态由后台统一判定；查不到状态时先按"可尝试"处理，真失败会走模型异常降级
+      const missingConfigReason = aiStatus && aiStatus.ready ? '' : (aiStatus ? aiConfigProblemText(aiStatus) : '');
       if (missingConfigReason) {
         const filled = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, missingConfigReason);
         if (!filled) showToast(missingConfigReason + (surveyMode ? '，问卷作答需要模型' : '，档案里也没有可匹配的内容'), true);
@@ -1724,8 +1742,13 @@ function triggerGlow(form) {
       chrome.storage.local.get(['apiKey'], function(d) { resolve(d || {}); });
     });
     storage.apiKey = localData.apiKey || '';
-    if (!storage.apiKey || !storage.apiEndpoint) {
-      throw new Error('\u8bf7\u5148\u5728\u6269\u5c55\u8bbe\u7f6e\u4e2d\u914d\u7f6e API Key');
+    // 本地模型不需要 Key，能用与否统一看后台判定，不再只看 apiKey
+    const status = await getAiConfigStatus();
+    if (status && !status.ready) {
+      throw new Error(aiConfigProblemText(status) + '，请到扩展设置里完成配置');
+    }
+    if (!status && (!storage.apiKey || !storage.apiEndpoint)) {
+      throw new Error('还没有配置模型服务，请到扩展设置里完成配置');
     }
     return storage;
   }

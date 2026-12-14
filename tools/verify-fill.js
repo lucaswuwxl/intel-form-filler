@@ -1185,6 +1185,58 @@ function parseSurveyQuestions(userMessage) {
     await page.click('#aff-cancel');
     await wait(200);
 
+    // 随处问 + 本地模型（无 API Key）也要能作答，不能被"配置 API Key"挡住
+    await serviceWorker.evaluate(async (args) => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          apiProvider: 'ollama',
+          apiEndpoint: args.endpoint,
+          apiModel: 'local-test-model',
+          licenseActive: true,
+          aiTotalUsage: 0,
+        }, () => {
+          chrome.storage.local.set({ apiKey: '' }, resolve);
+        });
+      });
+    }, { endpoint: mockEndpoint });
+    await page.goto('http://127.0.0.1:' + port + '/ask');
+    await page.waitForSelector('#askText', { timeout: 5000 });
+    await page.evaluate(() => {
+      const el = document.querySelector('#askText');
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    });
+    const localAskTrigger = await serviceWorker.evaluate(() => new Promise((resolve) => {
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        chrome.tabs.sendMessage(tabs[0].id, { type: 'triggerFill', source: 'shortcut' }, (resp) => resolve(resp || null));
+      });
+    }));
+    await page.waitForSelector('.aff-ask-answer', { timeout: 10000 });
+    const localAskAnswer = await page.evaluate(() => ({
+      mode: null,
+      answer: document.querySelector('.aff-ask-answer') ? document.querySelector('.aff-ask-answer').textContent : '',
+      errorToast: !!document.querySelector('.aff-toast'),
+      toastText: document.querySelector('.aff-toast') ? document.querySelector('.aff-toast').textContent : '',
+    }));
+    ok('ask anywhere works with local model and no api key',
+      localAskTrigger && localAskTrigger.mode === 'ask' &&
+        localAskAnswer.answer.indexOf('prevents bad data') >= 0 &&
+        !localAskAnswer.errorToast,
+      JSON.stringify({ trigger: localAskTrigger, ...localAskAnswer }));
+    await page.click('#aff-cancel');
+    await wait(200);
+
+    await serviceWorker.evaluate(async () => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({ apiProvider: 'deepseek', aiTotalUsage: 0 }, () => {
+          chrome.storage.local.set({ apiKey: 'sk-verify-mock' }, resolve);
+        });
+      });
+    });
+
     await page.goto('http://127.0.0.1:' + port + '/');
     await page.waitForSelector('input.t-input__inner', { timeout: 5000 });
     // Focus the input so the extension shows its AI button on a form-less page.
@@ -2518,7 +2570,7 @@ function parseSurveyQuestions(userMessage) {
       text: document.querySelector(".aff-inline-suggest-status") ? document.querySelector(".aff-inline-suggest-status").textContent : "",
       hasItem: !!document.querySelector(".aff-inline-suggest-item"),
     }));
-    ok("inline ai suggest shows status when no result is available", inlineStatus.text.indexOf("请先配置 API Key") >= 0 && inlineStatus.hasItem === false, JSON.stringify(inlineStatus));
+    ok("inline ai suggest shows status when no result is available", inlineStatus.text.indexOf("还没有配置模型服务") >= 0 && inlineStatus.hasItem === false, JSON.stringify(inlineStatus));
 
     // ===== 本地模型接入 + 模型不可用时降级本地档案匹配 =====
     await page.goto("chrome-extension://" + extId + "/options/options.html");
@@ -2666,6 +2718,81 @@ function parseSurveyQuestions(userMessage) {
       JSON.stringify({ localModelPreview, countersBeforeLocal, countersAfterLocal }));
     await page.click("#aff-cancel");
     await wait(200);
+
+    // 统一的 AI 配置判定：本地不需要 Key，云端仍然需要
+    const aiStatusLocal = await sw.evaluate((endpoint) => new Promise((resolve) => {
+      chrome.storage.sync.set({ apiProvider: "ollama", apiEndpoint: endpoint, apiModel: "local-test-model" }, () => {
+        chrome.storage.local.set({ apiKey: "" }, () => resolve(resolveAiConfig()));
+      });
+    }), localMockEndpoint);
+    ok("ai config status marks local model ready without api key",
+      !!aiStatusLocal && aiStatusLocal.ready === true && aiStatusLocal.isLocal === true &&
+        aiStatusLocal.hasKey === false && aiStatusLocal.reason === "" &&
+        aiStatusLocal.apiKey === undefined,
+      JSON.stringify(aiStatusLocal));
+
+    const aiStatusCloudNoKey = await sw.evaluate(() => new Promise((resolve) => {
+      chrome.storage.sync.set({
+        apiProvider: "deepseek",
+        apiEndpoint: "https://api.deepseek.com/v1/chat/completions",
+        apiModel: "deepseek-v4-flash",
+      }, () => {
+        chrome.storage.local.set({ apiKey: "" }, () => resolve(resolveAiConfig()));
+      });
+    }));
+    ok("ai config status still requires api key for cloud provider",
+      !!aiStatusCloudNoKey && aiStatusCloudNoKey.ready === false &&
+        aiStatusCloudNoKey.reason === "no_key" &&
+        aiStatusCloudNoKey.reasonText.indexOf("API Key") >= 0,
+      JSON.stringify(aiStatusCloudNoKey));
+
+    const aiStatusNoModel = await sw.evaluate((endpoint) => new Promise((resolve) => {
+      chrome.storage.sync.set({ apiProvider: "ollama", apiEndpoint: endpoint, apiModel: "" }, () => {
+        chrome.storage.local.set({ apiKey: "" }, () => resolve(resolveAiConfig()));
+      });
+    }), localMockEndpoint);
+    ok("ai config status asks for a local model when none is chosen",
+      !!aiStatusNoModel && aiStatusNoModel.ready === false &&
+        aiStatusNoModel.reason === "no_model" &&
+        aiStatusNoModel.reasonText.indexOf("本地模型") >= 0,
+      JSON.stringify(aiStatusNoModel));
+
+    // popup 的状态文案也走同一个判定（本地模型无 Key 显示"本地模型"，云端缺 Key 显示"未配置"）
+    await sw.evaluate((endpoint) => new Promise((resolve) => {
+      chrome.storage.sync.set({ apiProvider: "ollama", apiEndpoint: endpoint, apiModel: "local-test-model" }, () => {
+        chrome.storage.local.set({ apiKey: "" }, resolve);
+      });
+    }), localMockEndpoint);
+    await page.goto("chrome-extension://" + extId + "/popup/popup.html");
+    await page.waitForSelector("#apiStatus", { timeout: 5000 });
+    await wait(600);
+    const popupLocalStatus = await page.evaluate(() => ({
+      text: document.querySelector("#apiStatus").textContent,
+      muted: document.querySelector("#apiStatus").className,
+    }));
+    ok("popup shows local model status without api key",
+      popupLocalStatus.text === "本地模型" && !/muted/.test(popupLocalStatus.muted),
+      JSON.stringify(popupLocalStatus));
+
+    await sw.evaluate(() => new Promise((resolve) => {
+      chrome.storage.sync.set({
+        apiProvider: "deepseek",
+        apiEndpoint: "https://api.deepseek.com/v1/chat/completions",
+        apiModel: "deepseek-v4-flash",
+      }, () => {
+        chrome.storage.local.set({ apiKey: "" }, resolve);
+      });
+    }));
+    await page.goto("chrome-extension://" + extId + "/popup/popup.html");
+    await page.waitForSelector("#apiStatus", { timeout: 5000 });
+    await wait(600);
+    const popupCloudStatus = await page.evaluate(() => ({
+      text: document.querySelector("#apiStatus").textContent,
+      muted: document.querySelector("#apiStatus").className,
+    }));
+    ok("popup shows unconfigured status when cloud provider has no key",
+      popupCloudStatus.text === "未配置" && /muted/.test(popupCloudStatus.muted),
+      JSON.stringify(popupCloudStatus));
 
     // 本地服务没启动：连不上时用档案凑结果，不再报错
     await sw.evaluate(async (args) => {

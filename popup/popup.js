@@ -49,20 +49,25 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    chrome.storage.sync.get(['apiEndpoint', 'apiProvider'], (d2) => {
-      chrome.storage.local.get(['profile', 'apiKey'], (lp) => {
-        var localProvider = ['ollama', 'lmstudio', 'llamacpp', 'vllm', 'local'].indexOf(String(d2.apiProvider || '')) !== -1;
-        const hasApi = !!(d2.apiEndpoint && (lp.apiKey || localProvider));
-        as.textContent = hasApi ? (localProvider ? '本地模型' : '已配置') : '未配置';
-        as.className = hasApi ? '' : 'muted';
-        const profile = lp.profile || {};
-        const count = Object.values(profile).filter(v => v).length;
-        pf.textContent = count + ' 个字段';
+    chrome.storage.local.get(['profile'], (lp) => {
+      const profile = lp.profile || {};
+      const count = Object.values(profile).filter(v => v).length;
+      pf.textContent = count + ' 个字段';
+    });
+    // AI 配置状态统一由后台判定（本地模型不需要 Key）
+    try {
+      chrome.runtime.sendMessage({ type: 'aiConfigStatus' }, (res) => {
+        const st = res && res.status;
+        const ready = !!(st && st.ready);
+        as.textContent = ready ? (st.isLocal ? '本地模型' : '已配置') : '未配置';
+        as.className = ready ? '' : 'muted';
       });
-      var proBadge = document.getElementById('proBadge');
-      chrome.storage.sync.get(['licenseActive'], function(d) {
-        proBadge.style.display = d.licenseActive ? 'inline' : 'none';
-      });
+    } catch (e) {
+      as.textContent = '未配置';
+    }
+    var proBadge = document.getElementById('proBadge');
+    chrome.storage.sync.get(['licenseActive'], function(d) {
+      proBadge.style.display = d.licenseActive ? 'inline' : 'none';
     });
   }
 

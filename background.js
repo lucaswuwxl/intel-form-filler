@@ -115,6 +115,56 @@ function storageRemovePromise(area, keys) {
   });
 }
 
+// ===== AI 配置的唯一判定入口 =====
+// 填充、随处问、AI 联想、popup 状态全部走这里，别再各自判断 apiKey / apiEndpoint / apiModel，
+// 否则本地模型（不需要 Key）会在某些入口被误判成"未配置"。
+async function resolveAiConfig() {
+  const results = await Promise.all([
+    storageGetPromise(chrome.storage.sync, ['apiProvider', 'apiEndpoint', 'apiModel', 'apiKey']),
+    storageGetPromise(chrome.storage.local, ['apiProviderConfigs', 'apiKey']),
+  ]);
+  const syncData = results[0] || {};
+  const localData = results[1] || {};
+  const providerConfigs = (localData.apiProviderConfigs && typeof localData.apiProviderConfigs === 'object')
+    ? localData.apiProviderConfigs
+    : {};
+  const explicitProvider = PROVIDER_DEFAULTS[syncData.apiProvider] ? syncData.apiProvider : '';
+  const provider = explicitProvider || inferProviderFromConfig(syncData.apiEndpoint, syncData.apiModel) || 'deepseek';
+  const providerCfg = providerConfigs[provider] || {};
+  const defaults = PROVIDER_DEFAULTS[provider] || {};
+  const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+  // sync 里这三个键是"当前生效配置"（设置页保存时写入），只要键存在就以它为准，
+  // 包括空值——这样用户清空模型名/地址后不会被旧的服务商配置兜回一个 stale 值
+  const endpoint = String((hasOwn(syncData, 'apiEndpoint') ? syncData.apiEndpoint : (providerCfg.apiEndpoint || defaults.url)) || '').trim();
+  const model = String((hasOwn(syncData, 'apiModel') ? syncData.apiModel : providerCfg.apiModel) || '').trim();
+  const hasActiveKeyField = hasOwn(localData, 'apiKey');
+  const apiKey = String((hasActiveKeyField ? localData.apiKey : (providerCfg.apiKey || syncData.apiKey)) || '').trim();
+  const isLocal = isLocalAiTarget(provider);
+  let reason = '';
+  let reasonText = '';
+  if (!endpoint) {
+    reason = 'no_service';
+    reasonText = '还没有配置模型服务';
+  } else if (!isLocal && !apiKey) {
+    reason = 'no_key';
+    reasonText = '还没有填写 API Key';
+  } else if (!model) {
+    reason = 'no_model';
+    reasonText = isLocal ? '还没有选择本地模型' : '还没有选择模型';
+  }
+  // 注意：不要把 apiKey 放进返回值，content script / popup 只需要"能不能用"
+  return {
+    ready: !reason,
+    reason: reason,
+    reasonText: reasonText,
+    provider: provider,
+    endpoint: endpoint,
+    model: model,
+    isLocal: isLocal,
+    hasKey: !!apiKey,
+  };
+}
+
 function normalizeProviderEndpoint(endpoint) {
   return String(endpoint || '').trim().replace(/\/+$/, '').toLowerCase();
 }
@@ -339,6 +389,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message.type === 'askSelectionAI') {
     handleAskSelectionAI(message).then(result => sendResponse({ result })).catch(err => sendResponse({ error: err.message }));
+    return true;
+  }
+  if (message.type === 'aiConfigStatus') {
+    resolveAiConfig().then(status => sendResponse({ status })).catch(err => sendResponse({ error: err.message }));
     return true;
   }
   if (message.type === 'getStatus') {
