@@ -105,16 +105,36 @@ New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
 
 $buildDir = Join-Path $releaseDir ".extension-build"
 Assert-PathInside -Path $buildDir -Parent $releaseDir -Message "Build directory must stay inside output directory: $buildDir"
-if (Test-Path -LiteralPath $buildDir) {
-  Remove-Item -LiteralPath $buildDir -Recurse -Force
+
+# Some machines briefly lock the temp build dir (antivirus / indexer) and Remove-Item
+# silently leaves sub-folders behind. Retry, fall back to .NET, and never fail the run.
+function Remove-BuildDirQuiet {
+  param([string]$Dir)
+
+  for ($i = 0; $i -lt 3; $i++) {
+    if (-not (Test-Path -LiteralPath $Dir)) { return }
+    try { Remove-Item -LiteralPath $Dir -Recurse -Force -ErrorAction Stop } catch {}
+    if (-not (Test-Path -LiteralPath $Dir)) { return }
+    Start-Sleep -Milliseconds 200
+  }
+  if (Test-Path -LiteralPath $Dir) {
+    try { [System.IO.Directory]::Delete($Dir, $true) } catch {}
+  }
+  if (Test-Path -LiteralPath $Dir) {
+    Write-Warning "Leftover build directory (safe to delete manually): $Dir"
+  }
 }
+
+Remove-BuildDirQuiet -Dir $buildDir
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
 
 $out = Join-Path $releaseDir ("ai-form-filler-" + $version + ".zip")
 Assert-PathInside -Path $out -Parent $releaseDir -Message "Output zip must stay inside output directory: $out"
 
 if (Test-Path -LiteralPath $out) {
-  Remove-Item -LiteralPath $out -Force
+  try { Remove-Item -LiteralPath $out -Force -ErrorAction Stop } catch {}
+  if (Test-Path -LiteralPath $out) { try { [System.IO.File]::Delete($out) } catch {} }
+  if (Test-Path -LiteralPath $out) { throw "Cannot replace existing release zip: $out" }
 }
 
 $terser = Join-Path $root "node_modules\.bin\terser.cmd"
@@ -145,6 +165,29 @@ function Copy-ReleaseEntry {
   }
 }
 
+function Assert-ZipEntries {
+  param(
+    [string]$ZipPath,
+    [string[]]$Expected
+  )
+
+  $readArchive = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+  try {
+    $actualEntries = @($readArchive.Entries | ForEach-Object { $_.FullName } | Sort-Object)
+    $expectedEntries = @($Expected | Sort-Object)
+    $missingEntries = @($expectedEntries | Where-Object { $actualEntries -notcontains $_ })
+    $extraEntries = @($actualEntries | Where-Object { $expectedEntries -notcontains $_ })
+
+    if ($missingEntries.Count -gt 0 -or $extraEntries.Count -gt 0) {
+      throw "Release zip contents mismatch. Missing: $($missingEntries -join ', '); Extra: $($extraEntries -join ', ')"
+    }
+  } finally {
+    if ($null -ne $readArchive) {
+      $readArchive.Dispose()
+    }
+  }
+}
+
 try {
   foreach ($entryName in $releaseFiles) {
     Copy-ReleaseEntry $entryName
@@ -170,26 +213,10 @@ try {
     $archive.Dispose()
   }
 }
+  # Verify the zip before cleaning up the temp build dir
+  Assert-ZipEntries -ZipPath $out -Expected $releaseFiles
 } finally {
-  if (Test-Path -LiteralPath $buildDir) {
-    Remove-Item -LiteralPath $buildDir -Recurse -Force
-  }
-}
-
-$readArchive = [System.IO.Compression.ZipFile]::OpenRead($out)
-try {
-  $actualEntries = @($readArchive.Entries | ForEach-Object { $_.FullName } | Sort-Object)
-  $expectedEntries = @($releaseFiles | Sort-Object)
-  $missingEntries = @($expectedEntries | Where-Object { $actualEntries -notcontains $_ })
-  $extraEntries = @($actualEntries | Where-Object { $expectedEntries -notcontains $_ })
-
-  if ($missingEntries.Count -gt 0 -or $extraEntries.Count -gt 0) {
-    throw "Release zip contents mismatch. Missing: $($missingEntries -join ', '); Extra: $($extraEntries -join ', ')"
-  }
-} finally {
-  if ($null -ne $readArchive) {
-    $readArchive.Dispose()
-  }
+  Remove-BuildDirQuiet -Dir $buildDir
 }
 
 $item = Get-Item -LiteralPath $out
