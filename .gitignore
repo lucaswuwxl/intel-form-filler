@@ -11,3 +11,7 @@ node_modules/
 release/
 *webstore-service-account*.json
 *service-account-key*.json
+# Chrome 加载静态 DNR 规则时自动生成的构建产物
+_metadata/
+# E2E 脚本残留日志（部分机器删不掉，先忽略）
+tools/.verify-*.log

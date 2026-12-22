@@ -135,7 +135,9 @@ async function resolveAiConfig() {
   const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
   // sync 里这三个键是"当前生效配置"（设置页保存时写入），只要键存在就以它为准，
   // 包括空值——这样用户清空模型名/地址后不会被旧的服务商配置兜回一个 stale 值
-  const endpoint = String((hasOwn(syncData, 'apiEndpoint') ? syncData.apiEndpoint : (providerCfg.apiEndpoint || defaults.url)) || '').trim();
+  const endpoint = String((hasOwn(syncData, 'apiEndpoint') ? syncData.apiEndpoint : (providerCfg.apiEndpoint || defaults.url)) || '').trim()
+    // 本地服务商选中后地址留空时兜回默认端口：否则 Ollama 明明在跑，也会被判定成"没有配置模型服务"
+    || (isLocalProviderId(provider) ? String(defaults.url || '').trim() : '');
   const model = String((hasOwn(syncData, 'apiModel') ? syncData.apiModel : providerCfg.apiModel) || '').trim();
   const hasActiveKeyField = hasOwn(localData, 'apiKey');
   const apiKey = String((hasActiveKeyField ? localData.apiKey : (providerCfg.apiKey || syncData.apiKey)) || '').trim();
@@ -482,6 +484,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     resolveAiConfig().then(status => sendResponse({ status })).catch(err => sendResponse({ error: err.message }));
     return true;
   }
+  if (message.type === 'ensureLocalOrigin') {
+    // 选项页的"检测/测试连接"直接发 fetch，先确保去 Origin 的规则已生效，否则 Ollama 会回 403 空响应
+    ensureLocalAiOriginRule().then(ok => sendResponse({ ok: !!ok })).catch(err => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
   if (message.type === 'getStatus') {
     chrome.storage.sync.get(
       ['enabled', 'previewMode', 'totalCount', 'licenseActive', 'aiTotalUsage', 'licenseKey'],
@@ -812,6 +819,11 @@ function normalizeChatCompletionsEndpoint(endpoint) {
       url.pathname = '/v1/chat/completions';
     } else if (/\/(v1|compatible-mode\/v1|api\/paas\/v4)$/i.test(path)) {
       url.pathname = path + '/chat/completions';
+    } else if (/\/api\/(chat|generate)$/i.test(path)) {
+      // Ollama 原生接口（/api/chat、/api/generate）默认按 NDJSON 流式返回，改写成 OpenAI 兼容路径才能直接解析
+      url.pathname = path.replace(/\/api\/(chat|generate)$/i, '/v1/chat/completions');
+    } else if (/\/v1\/chat$/i.test(path)) {
+      url.pathname = path.replace(/\/v1\/chat$/i, '/v1/chat/completions');
     } else {
       url.pathname = path;
     }
@@ -864,6 +876,100 @@ function buildChatRequestVariants(model, messages, systemPrompt, userMessage, ma
   return list;
 }
 
+const LOCAL_CHAT_PATH = '/v1/chat/completions';
+
+// 候选地址：原地址 → https 降级为 http → 同源的标准兼容路径
+function localChatEndpointCandidates(chatUrl) {
+  var out = [];
+  var add = function(u) { var s = String(u || ''); if (s && out.indexOf(s) === -1) out.push(s); };
+  var url;
+  try { url = new URL(chatUrl); } catch (e) { return out; }
+  add(url.toString());
+  try {
+    if (url.protocol === 'https:') {
+      var httpUrl = new URL(url.toString());
+      httpUrl.protocol = 'http:';
+      add(httpUrl.toString());
+    }
+  } catch (e) {}
+  try { add(url.origin + LOCAL_CHAT_PATH); } catch (e) {}
+  return out;
+}
+
+function collectModelNames(payload) {
+  var out = [];
+  var push = function(v) { if (v && typeof v === 'string' && out.indexOf(v) === -1) out.push(v); };
+  if (!payload) return out;
+  (payload.data || []).forEach(function(m) { push(m && (m.id || m.name || m.model)); });
+  (payload.models || []).forEach(function(m) { push(typeof m === 'string' ? m : (m && (m.name || m.id || m.model))); });
+  return out;
+}
+
+async function probeLocalService(chatUrl, timeoutMs) {
+  var origin;
+  try { origin = new URL(chatUrl).origin; } catch (e) { return null; }
+  var probes = [origin + '/api/tags', origin + '/v1/models'];
+  for (var i = 0; i < probes.length; i++) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function() { ctrl.abort(); }, Number(timeoutMs) || 1800);
+    try {
+      var resp = await fetch(probes[i], { method: 'GET', signal: ctrl.signal });
+      if (resp.ok) {
+        var data = await resp.json();
+        return { url: chatUrl, via: probes[i], models: collectModelNames(data) };
+      }
+    } catch (e) {
+      // 探不动就换下一个候选，不在这里报错
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+async function repairLocalChatEndpoint(failedUrl) {
+  var candidates = localChatEndpointCandidates(failedUrl);
+  var tried = [];
+  for (var i = 0; i < candidates.length; i++) {
+    var cand = candidates[i];
+    if (cand === failedUrl) continue;
+    tried.push(cand);
+    var probe = await probeLocalService(cand, 1800);
+    if (probe && probe.url) {
+      console.warn('[AIFF] local model endpoint repaired:', failedUrl, '->', probe.url);
+      persistLocalEndpointFix(probe.url);
+      return probe.url;
+    }
+  }
+  return '';
+}
+
+// 只纠正本地地址，别把云端服务商的地址一起改掉
+function persistLocalEndpointFix(fixedUrl) {
+  try {
+    storageGetPromise(chrome.storage.sync, ['apiEndpoint']).then(function(syncData) {
+      if (!syncData || isLocalAiEndpoint(syncData.apiEndpoint || '')) {
+        chrome.storage.sync.set({ apiEndpoint: fixedUrl });
+      }
+    }).catch(function() {});
+    storageGetPromise(chrome.storage.local, ['apiProviderConfigs']).then(function(localData) {
+      var configs = (localData && localData.apiProviderConfigs && typeof localData.apiProviderConfigs === 'object')
+        ? localData.apiProviderConfigs
+        : null;
+      if (!configs) return;
+      var changed = false;
+      Object.keys(configs).forEach(function(provider) {
+        var cfg = configs[provider];
+        if (cfg && typeof cfg === 'object' && isLocalAiEndpoint(cfg.apiEndpoint || '')) {
+          cfg.apiEndpoint = fixedUrl;
+          changed = true;
+        }
+      });
+      if (changed) chrome.storage.local.set({ apiProviderConfigs: configs });
+    }).catch(function() {});
+  } catch (e) {}
+}
+
 async function fetchCompatibleChatCompletion(endpoint, apiKey, model, messages, systemPrompt, userMessage, options) {
   var opts = options || {};
   var url = normalizeChatCompletionsEndpoint(endpoint);
@@ -878,6 +984,7 @@ async function fetchCompatibleChatCompletion(endpoint, apiKey, model, messages, 
   // 本地模型服务不校验 Key，为空时不要发送 Authorization，避免部分服务直接拒绝空 Bearer
   if (apiKey) headers['Authorization'] = 'Bearer ' + apiKey;
   var errors = [];
+  var repaired = false;
   for (var i = 0; i < variants.length; i++) {
     var variant = variants[i];
     var resp;
@@ -895,7 +1002,22 @@ async function fetchCompatibleChatCompletion(endpoint, apiKey, model, messages, 
       if (aborted) {
         throw new Error('model_timeout: 模型 ' + Math.round(timeoutMs / 1000) + ' 秒没有响应（' + url + '）');
       }
-      throw new Error((isLocal ? '无法连接本地模型服务（' + url + '），请确认服务已启动: ' : '无法连接 AI 服务（' + url + '）: ') + (e && e.message ? e.message : e));
+      // 本地服务"明明在跑却连不上"，多半是协议/端口/路径写错了：探一遍候选地址，改对了就重试一次
+      if (isLocal && !repaired) {
+        repaired = true;
+        var fixedUrl = await repairLocalChatEndpoint(url);
+        if (fixedUrl) {
+          url = fixedUrl;
+          isLocal = isLocalAiEndpoint(url);
+          keepAlive = /:11434(?:[/?]|$)/.test(url) ? '30m' : '';
+          i = -1;
+          continue;
+        }
+      }
+      var triedList = isLocal ? localChatEndpointCandidates(url).join('、') : url;
+      throw new Error((isLocal
+        ? '无法连接本地模型服务（已尝试 ' + triedList + '，服务可能没启动或端口不对）: '
+        : '无法连接 AI 服务（' + url + '）: ') + (e && e.message ? e.message : e));
     } finally {
       clearTimeout(timer);
     }
@@ -1105,10 +1227,19 @@ function shouldCountDirectAiUsage(msg, result) {
   });
 }
 
+function chatEndpointFor(msg) {
+  var raw = String((msg && msg.apiEndpoint) || '').trim();
+  // 选中本地服务商但地址留空时，直接用该服务商的默认地址（如 Ollama 的 127.0.0.1:11434）
+  if (!raw && msg && isLocalProviderId(msg.apiProvider)) {
+    raw = String((PROVIDER_DEFAULTS[msg.apiProvider] || {}).url || '').trim();
+  }
+  return normalizeChatCompletionsEndpoint(raw);
+}
+
 async function handleAskSelectionAI(msg) {
   const text = String(msg.selectionText || '').replace(/\s+/g, ' ').trim();
   if (!text) throw new Error('no_selection');
-  const normalizedEndpoint = normalizeChatCompletionsEndpoint(msg.apiEndpoint);
+  const normalizedEndpoint = chatEndpointFor(msg);
   const directEndpoint = assertClientAiEndpointAllowed(normalizedEndpoint);
   const clippedText = text.length > 6000 ? text.slice(0, 6000) + '\n\n[Text truncated]' : text;
   const systemPrompt = [
@@ -1409,7 +1540,7 @@ async function callDirectFillModel(msg, fields) {
   const prompt = buildFillPrompt(fields, msg.profile || {}, msg.aiRecommend === true, msg.surveyMode === true, msg.locationContextData);
   console.log('[AIFF] Fields sent to AI:', prompt.fieldDescriptions.slice(0, 500));
   console.log('[AIFF] Fields sent to AI (' + fields.length + '):', prompt.fieldDescriptions.slice(0, 800));
-  const directEndpoint = assertClientAiEndpointAllowed(normalizeChatCompletionsEndpoint(msg.apiEndpoint));
+  const directEndpoint = assertClientAiEndpointAllowed(chatEndpointFor(msg));
   const data = await fetchCompatibleChatCompletion(directEndpoint, msg.apiKey, msg.apiModel, prompt.messages, prompt.systemPrompt, prompt.userMessage);
   console.log('[AIFF] Raw response:', JSON.stringify(data).slice(0, 500));
   return parseAIJsonResult(data);
@@ -1443,7 +1574,7 @@ async function callDirectFillModelMaybeChunked(msg) {
 }
 
 async function handleCallAI(msg) {
-  const normalizedEndpoint = normalizeChatCompletionsEndpoint(msg.apiEndpoint);
+  const normalizedEndpoint = chatEndpointFor(msg);
   const fieldsForContext = Array.isArray(msg.fields) ? msg.fields : [];
   const localTarget = isLocalAiTarget(msg.apiProvider, normalizedEndpoint);
   if (!String(msg.apiModel || '').trim()) {

@@ -50,6 +50,23 @@ function framePage() {
 </body></html>`;
 }
 
+function loginPage() {
+  return `<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:16px;font:13px sans-serif">
+  <div id="login-form"><h2 style="font-size:13px">登录</h2>
+    <div><label for="acct">账号</label><input id="acct" name="acct" style="width:240px;height:32px"></div>
+    <div><label for="pwd">密码</label><input id="pwd" name="pwd" type="password" style="width:240px;height:32px"></div>
+  </div>
+</body></html>`;
+}
+
+function blockedPage() {
+  return `<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:16px;font:13px sans-serif">
+  <div><label for="only-pwd">密码</label><input id="only-pwd" name="only-pwd" type="password" style="width:240px;height:32px"></div>
+</body></html>`;
+}
+
 (async () => {
   let lastRequestFields = null;
   let requestCount = 0;
@@ -86,6 +103,8 @@ function framePage() {
     }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     if (u.pathname === '/frame-form') return res.end(framePage());
+    if (u.pathname === '/login') return res.end(loginPage());
+    if (u.pathname === '/blocked') return res.end(blockedPage());
     res.end(multiPage());
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -237,7 +256,61 @@ function framePage() {
       searchCase.inputs.every(v => v.indexOf('filled-') !== 0),
       JSON.stringify({ toast: searchCase.toast, sent: (lastRequestFields || []).length }));
 
-    // --- 4. 光标在 iframe 表单里：路由到那个框架 ---
+    // --- 4. 光标在密码框（登录页）：填同表单的普通字段，不弹随处问 ---
+    await page.goto(base + '/login');
+    await page.waitForSelector('#pwd', { timeout: 5000 });
+    await page.locator('#pwd').focus();
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await page.waitForFunction(() => document.querySelector('#acct').value.indexOf('filled-') === 0, null, { timeout: 10000 }).catch(() => {});
+    const loginCase = await page.evaluate(() => ({
+      ask: !!document.querySelector('.aff-ask-overlay'),
+      acct: document.querySelector('#acct').value,
+      pwd: document.querySelector('#pwd').value,
+    }));
+    ok('password focus fills the login form and never opens ask-anywhere',
+      !loginCase.ask && loginCase.acct === 'filled-acct' && loginCase.pwd === '',
+      JSON.stringify(loginCase));
+
+    // --- 5. 页面只有一个密码框：明确提示填不了，不弹随处问 ---
+    await page.goto(base + '/blocked');
+    await page.waitForSelector('#only-pwd', { timeout: 5000 });
+    await page.locator('#only-pwd').focus();
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await wait(700);
+    const blockedCase = await page.evaluate(() => {
+      const toast = document.querySelector('.aff-toast');
+      return {
+        toast: toast ? toast.textContent : '',
+        ask: !!document.querySelector('.aff-ask-overlay'),
+        requests: 0,
+      };
+    });
+    ok('unfillable-only page explains itself instead of opening ask-anywhere',
+      !blockedCase.ask && /密码框/.test(blockedCase.toast) && (lastRequestFields || []).length === 0,
+      JSON.stringify({ toast: blockedCase.toast, asked: blockedCase.ask }));
+
+    // --- 6. 输入框自动全选（很多站点聚焦即全选）：仍然是填充，不是随处问 ---
+    await gotoMulti();
+    await page.evaluate(() => {
+      const el = document.querySelector('#a-email');
+      el.value = 'demo@example.com';
+      el.focus();
+      el.setSelectionRange(0, el.value.length);
+    });
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await page.waitForFunction(() => document.querySelector('#a-email').value.indexOf('filled-') === 0, null, { timeout: 10000 }).catch(() => {});
+    const selectedAllCase = await page.evaluate(() => ({
+      ask: !!document.querySelector('.aff-ask-overlay'),
+      aEmail: document.querySelector('#a-email').value,
+    }));
+    ok('fully-selected input value still fills instead of asking',
+      !selectedAllCase.ask && selectedAllCase.aEmail === 'filled-a-email',
+      JSON.stringify(selectedAllCase));
+
+    // --- 7. 光标在 iframe 表单里：路由到那个框架 ---
     await gotoMulti();
     const frame = page.frameLocator('#frm');
     await frame.locator('#f-name').focus();

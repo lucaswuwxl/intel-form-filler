@@ -166,7 +166,11 @@ popup/popup.css
 icons/icon16.png
 icons/icon48.png
 icons/icon128.png
+rules/local_ai_origin.json
 ```
+
+> `rules/local_ai_origin.json` 是静态 DNR 规则集（去扩展 Origin，供本地模型服务放行），
+> 由 `manifest.json` 的 `declarative_net_request.rule_resources` 引用，漏打包会导致扩展加载失败。
 
 发布包不得包含：
 

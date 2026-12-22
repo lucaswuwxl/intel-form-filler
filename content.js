@@ -411,7 +411,7 @@
     var msg = String(message || '');
     if (/model_missing/.test(msg)) return '还没有选择模型';
     if (/model_timeout|超时|timed? ?out/i.test(msg)) return '模型响应超时';
-    if (/无法连接本地模型服务/.test(msg)) return '连不上本地模型服务';
+    if (/无法连接本地模型服务/.test(msg)) return '连不上本地模型服务（核对端口/地址，或点设置里的「测试连接」看详情）';
     if (/无法连接|Failed to fetch|NetworkError|ERR_CONNECTION|ECONNREFUSED/i.test(msg)) return '连不上模型服务';
     if (/Origin 未放行|OLLAMA_ORIGINS/.test(msg)) return '本地模型拒绝了扩展请求（Origin 未放行）';
     if (/HTTP 401|unauthorized|invalid.{0,12}(api|key)/i.test(msg)) return 'API Key 无效';
@@ -1302,10 +1302,38 @@ function triggerGlow(form, controlsOverride) {
     return (names.length ? names.join(' / ') : '未命名字段') + '，共 ' + fields.length + ' 个字段';
   }
 
+  // 光标停在"看得见但填不进去"的控件上时，说明为什么不能填；
+  // 这类情况不能落到随处问，否则用户点进一个输入框按快捷键却看到提问面板，与随处问的触发条件不符。
+  function unfillableControlReason(el) {
+    if (!el || !el.tagName) return '';
+    var tag = el.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !el.isContentEditable) return '';
+    if (el.disabled) return 'disabled';
+    if (el.readOnly) return 'readonly';
+    if (tag === 'INPUT' && String(el.type || '').toLowerCase() === 'password') return 'password';
+    if (isSensitiveField(el)) return 'sensitive';
+    if (tag === 'INPUT') {
+      var type = String(el.type || 'text').toLowerCase();
+      if (type === 'file') return 'file';
+      if (['hidden', 'submit', 'button', 'reset', 'image'].indexOf(type) !== -1) return 'nontext';
+    }
+    return '';
+  }
+
+  function blockedControlMessage(reason) {
+    if (reason === 'password') return '这是密码框，插件不会自动填密码；点进要填的普通字段再按快捷键';
+    if (reason === 'sensitive') return '这是验证码/卡号类敏感字段，插件不会自动填；点进要填的普通字段再按快捷键';
+    if (reason === 'readonly') return '这个输入框是只读的，填不进去；点进可编辑的字段再按快捷键';
+    if (reason === 'disabled') return '这个输入框已被禁用；点进可编辑的字段再按快捷键';
+    if (reason === 'file') return '这是文件上传框，插件只填文字类字段';
+    return '这个控件不能填文字；点进要填的输入框再按快捷键';
+  }
+
   function resolveFillTarget() {
     var active = document.activeElement;
     var anchor = (active && active.closest && isFillableElement(active)) ? active.closest(FIELD_SELECTOR) : null;
-    if (!anchor && lastFocusedInput && lastFocusedInput.isConnected && (Date.now() - lastFocusAt) < FOCUS_ANCHOR_TTL_MS) {
+    if (!anchor && lastFocusedInput && lastFocusedInput.isConnected && isFillableElement(lastFocusedInput) &&
+        (Date.now() - lastFocusAt) < FOCUS_ANCHOR_TTL_MS) {
       anchor = lastFocusedInput;
     }
     if (anchor && anchor.isConnected) {
@@ -1323,6 +1351,11 @@ function triggerGlow(form, controlsOverride) {
     if (containers.length > 1) {
       return { kind: 'ambiguous', candidates: containers, confidence: 'low' };
     }
+    // 页面上没有可填字段，但光标确实停在某个输入控件里：明确说清为什么填不了，不要弹随处问
+    var blockedReason = unfillableControlReason(active);
+    if (blockedReason) {
+      return { kind: 'blocked', anchor: active, reason: blockedReason, confidence: 'low' };
+    }
     return null;
   }
 
@@ -1338,6 +1371,10 @@ function triggerGlow(form, controlsOverride) {
 
   function fillResolvedTarget(target) {
     var form, controls = null, singleEl = null;
+    if (target.kind === 'blocked') {
+      showToast(blockedControlMessage(target.reason), true);
+      return;
+    }
     if (target.reason === 'search') {
       showToast('这里是搜索框，不是要填的表单；先点进目标输入框再按快捷键', true);
       return;
@@ -1791,7 +1828,9 @@ function triggerGlow(form, controlsOverride) {
   // 快捷键的唯一可信锚点：光标。捕获阶段挂载，避免被页面自己的 focusin 处理打断
   document.addEventListener('focusin', function(e) {
     var el = e.target && e.target.closest ? e.target.closest(FIELD_SELECTOR) : null;
-    if (!el || el.disabled || el.readOnly) return;
+    // 密码/验证码/只读之类不可填的控件不能当锚点：否则光标停在密码框上、页面又没有其他字段时，
+    // 会被当成"要填这一格"，既不该填也不该弹随处问
+    if (!el || !isFillableElement(el)) return;
     lastFocusedInput = el;
     lastFocusAt = Date.now();
   }, true);
@@ -1841,6 +1880,8 @@ function triggerGlow(form, controlsOverride) {
     if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
     if (tag === 'INPUT') {
       var t = (el.type || '').toLowerCase();
+      // 密码框永远不当成可填目标：光标落进去要么明确提示，要么交给同表单的其他字段
+      if (t === 'password') return false;
       return ['hidden', 'submit', 'button', 'reset', 'image', 'file'].indexOf(t) === -1;
     }
     return false;
@@ -1909,6 +1950,10 @@ function triggerGlow(form, controlsOverride) {
       fallbackProfile = profile;
       const localTarget = isLocalAiProvider(storage.apiProvider);
       const aiStatus = await getAiConfigStatus();
+      // 后台判定会把"选了本地服务商但地址留空"兜回默认端口，这里补上，别让空地址一路传到请求里
+      if (aiStatus && aiStatus.ready && aiStatus.endpoint && !String(storage.apiEndpoint || '').trim()) {
+        storage.apiEndpoint = aiStatus.endpoint;
+      }
       // 状态由后台统一判定；查不到状态时先按"可尝试"处理，真失败会走模型异常降级
       const missingConfigReason = aiStatus && aiStatus.ready ? '' : (aiStatus ? aiConfigProblemText(aiStatus) : '');
       if (missingConfigReason) {
@@ -2038,7 +2083,8 @@ function triggerGlow(form, controlsOverride) {
     });
   }
 
-  function getSelectedText(fallback) {
+  function getSelectedText(fallback, opts) {
+    var options = opts || {};
     var text = String(fallback || '').trim();
     if (text) return text;
     try {
@@ -2047,7 +2093,20 @@ function triggerGlow(form, controlsOverride) {
     } catch (e) {
       text = '';
     }
-    if (text) return text;
+    if (text) {
+      // Chromium 会把输入框内的选区同步反映到 window.getSelection()，所以"光标在输入框里"时
+      // 这段文字其实是编辑选区（很多站点聚焦即全选），不能当成"选中文段"去弹随处问
+      if (options.skipInputSelection) {
+        var skipActive = document.activeElement;
+        if (skipActive && skipActive.tagName &&
+            (skipActive.tagName === 'INPUT' || skipActive.tagName === 'TEXTAREA' || skipActive.isContentEditable)) {
+          text = '';
+        }
+      }
+      if (text) return text;
+    }
+    // 快捷键填充时跳过"输入框内选区"这一兜底：光标落在输入框里就是"填表"，不是"随处问"
+    if (options.skipInputSelection) return '';
     // 输入框/文本域里的选区不进 window.getSelection，单独兜一次
     try {
       var active = document.activeElement;
@@ -2106,6 +2165,8 @@ function triggerGlow(form, controlsOverride) {
     if (status && !status.ready) {
       throw new Error(aiConfigProblemText(status) + '，请到扩展设置里完成配置');
     }
+    if (status && status.endpoint && !String(storage.apiEndpoint || '').trim()) storage.apiEndpoint = status.endpoint;
+    if (status && status.model && !String(storage.apiModel || '').trim()) storage.apiModel = status.model;
     if (!status && (!storage.apiKey || !storage.apiEndpoint)) {
       throw new Error('还没有配置模型服务，请到扩展设置里完成配置');
     }
@@ -3049,7 +3110,8 @@ function showToast(msg, isError, action) {
       return;
     }
     if (msg.type === 'triggerFill') {
-      var selectedText = getSelectedText('');
+      // 快捷键路径只看"页面上真正选中的文字"；光标在输入框里（哪怕站点自动全选）一律按填表处理
+      var selectedText = getSelectedText('', { skipInputSelection: true });
       if (selectedText) {
         handleAskSelection(selectedText).catch(function(err) {
           showToast('\u968f\u5904\u95ee\u5931\u8d25: ' + ((err && err.message) || '\u672a\u77e5\u9519\u8bef'), true);
@@ -3097,6 +3159,12 @@ function showToast(msg, isError, action) {
         // 没有表单不是错误：随处问本来就是“任意页面都能用”，直接开输入态让用户提问
         showAskPreview('', '', { composer: true }).catch(function() {});
         sendResponse({ ok: true, mode: 'ask' });
+        return;
+      }
+      if (target.kind === 'blocked') {
+        // 光标在密码/验证码/只读等不可填控件里：给明确提示，绝不弹随处问
+        fillResolvedTarget(target);
+        sendResponse({ ok: true, mode: 'blocked' });
         return;
       }
       if (target.kind === 'ambiguous') {

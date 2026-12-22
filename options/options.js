@@ -366,6 +366,11 @@ document.addEventListener('DOMContentLoaded', () => {
         url.pathname = '/v1/chat/completions';
       } else if (/\/(v1|compatible-mode\/v1|api\/paas\/v4)$/i.test(path)) {
         url.pathname = path + '/chat/completions';
+      } else if (/\/api\/(chat|generate)$/i.test(path)) {
+        // Ollama 原生接口默认按 NDJSON 流式返回，统一改写成 OpenAI 兼容路径
+        url.pathname = path.replace(/\/api\/(chat|generate)$/i, '/v1/chat/completions');
+      } else if (/\/v1\/chat$/i.test(path)) {
+        url.pathname = path.replace(/\/v1\/chat$/i, '/v1/chat/completions');
       } else {
         url.pathname = path;
       }
@@ -456,6 +461,20 @@ document.addEventListener('DOMContentLoaded', () => {
     return out;
   }
 
+  // 本地服务（Ollama 等）会拒掉带扩展 Origin 的请求，先让后台确认去 Origin 的规则已生效
+  function ensureLocalOriginRule() {
+    return new Promise(function(resolve) {
+      try {
+        chrome.runtime.sendMessage({ type: 'ensureLocalOrigin' }, function() {
+          void chrome.runtime.lastError;
+          resolve();
+        });
+      } catch (e) {
+        resolve();
+      }
+    });
+  }
+
   // 读取服务可用模型：优先 OpenAI 兼容 /v1/models，本地服务再兜底 Ollama 的 /api/tags
   async function detectModels(opts) {
     const options = opts || {};
@@ -473,6 +492,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const key = ak.value.trim();
     const authHeaders = key ? { Authorization: 'Bearer ' + key } : {};
     let ids = [];
+    await ensureLocalOriginRule();
     try {
       ids = collectModelIds(await fetchJsonQuiet(modelsEndpointFrom(endpoint), 5000, authHeaders));
     } catch (e) {}
@@ -596,6 +616,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!ep || (!key && !local)) { tr.textContent = '请填写 API 地址和 Key'; tr.className = 'test-result error'; return; }
     if (!model) { tr.textContent = '请先填写或检测出模型名称'; tr.className = 'test-result error'; return; }
     try {
+      if (local) await ensureLocalOriginRule();
       const res = await testCompatibleChatCompletion(ep, key, model, local);
       if (res.ok) {
         ae.value = res.url;

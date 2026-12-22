@@ -81,7 +81,8 @@ $releaseFiles = @(
   "popup/popup.css",
   "icons/icon16.png",
   "icons/icon48.png",
-  "icons/icon128.png"
+  "icons/icon128.png",
+  "rules/local_ai_origin.json"
 )
 
 foreach ($entryName in $releaseFiles) {

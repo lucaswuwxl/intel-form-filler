@@ -2922,7 +2922,37 @@ function parseSurveyQuestions(userMessage) {
     await page.click("#aff-cancel");
     await wait(200);
 
-    // 云端服务商但没填 Key：同样直接走本地档案匹配
+    // 地址写成 Ollama 原生 /api/chat：必须被改写成 OpenAI 兼容路径，否则只会拿到 NDJSON 流
+    await sw.evaluate(async (args) => {
+      await new Promise((resolve) => {
+        chrome.storage.sync.set({
+          enabled: true, previewMode: true, aiRecommend: false, learningMode: false,
+          licenseActive: false, licenseKey: "",
+          apiProvider: "ollama", apiEndpoint: args.endpoint, apiModel: "local-test-model",
+        }, () => {
+          chrome.storage.local.set({ profile: args.profile, apiKey: "" }, resolve);
+        });
+      });
+    }, { endpoint: "http://127.0.0.1:" + port + "/localmock/api/chat", profile: localFillProfile });
+    await page.goto("http://127.0.0.1:" + port + "/localpage");
+    await page.waitForSelector("#lname", { timeout: 5000 });
+    await page.locator("#lname").focus();
+    await page.waitForSelector(".aff-btn.aff-visible", { timeout: 8000 });
+    await page.click(".aff-btn");
+    await page.waitForSelector(".aff-preview-overlay", { timeout: 20000 });
+    const nativePathPreview = await page.evaluate(() => ({
+      notice: document.querySelector(".aff-preview-notice") ? document.querySelector(".aff-preview-notice").textContent : "",
+      values: Array.from(document.querySelectorAll(".aff-preview-value")).map(v => v.textContent),
+      badges: Array.from(document.querySelectorAll(".aff-preview-item .aff-badge")).map(b => b.textContent),
+    }));
+    ok("ollama native /api/chat endpoint is normalized and still returns model results",
+      !nativePathPreview.notice &&
+        nativePathPreview.values.join("|").indexOf("local-model-name") >= 0 &&
+        nativePathPreview.badges.every(b => b !== "档案"),
+      JSON.stringify(nativePathPreview));
+    await page.click("#aff-cancel");
+    await wait(200);
+
     await sw.evaluate(async (args) => {
       await new Promise((resolve) => {
         chrome.storage.sync.set({
