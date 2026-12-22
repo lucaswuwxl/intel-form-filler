@@ -43,32 +43,13 @@ function parseArgs(argv) {
   return out;
 }
 
+// 走 tools/google-http.js：本机 Node 不认系统代理，直连 googleapis 会超时
+const googleHttp = require('./google-http');
+
 function requestJson(method, url, headers, body) {
-  return new Promise(function(resolve, reject) {
-    const parsed = new URL(url);
-    const req = https.request({
-      method: method,
-      hostname: parsed.hostname,
-      port: parsed.port || 443,
-      path: parsed.pathname + parsed.search,
-      headers: headers || {},
-    }, function(res) {
-      const chunks = [];
-      res.on('data', function(c) { chunks.push(c); });
-      res.on('end', function() {
-        const text = Buffer.concat(chunks).toString('utf8');
-        let json = null;
-        try { json = JSON.parse(text); } catch (e) { /* ignore */ }
-        resolve({ status: res.statusCode, text: text, json: json });
-      });
-    });
-    req.on('error', reject);
-    if (body !== undefined && body !== null) {
-      req.write(typeof body === 'string' ? body : JSON.stringify(body));
-    }
-    req.end();
-  });
+  return googleHttp.request(method, url, headers, body);
 }
+
 
 function extractCode(value) {
   if (!value) return '';

@@ -54,39 +54,13 @@ function fail(message) {
   process.exit(1);
 }
 
+// 走 tools/google-http.js：本机 Node 不认系统代理，直连 googleapis 会超时
+const googleHttp = require('./google-http');
+
 function requestJson(method, url, headers, body) {
-  return new Promise(function(resolve, reject) {
-    const parsed = new URL(url);
-    const options = {
-      method: method,
-      hostname: parsed.hostname,
-      port: parsed.port || 443,
-      path: parsed.pathname + parsed.search,
-      headers: headers || {},
-    };
-    const req = https.request(options, function(res) {
-      const chunks = [];
-      res.on('data', function(c) { chunks.push(c); });
-      res.on('end', function() {
-        const text = Buffer.concat(chunks).toString('utf8');
-        let json = null;
-        try { json = JSON.parse(text); } catch (e) { /* not json */ }
-        resolve({ status: res.statusCode, text: text, json: json });
-      });
-    });
-    req.on('error', reject);
-    if (body !== undefined && body !== null) {
-      if (Buffer.isBuffer(body)) {
-        options.headers['Content-Length'] = body.length;
-        req.write(body);
-      } else if (typeof body === 'string') {
-        options.headers['Content-Length'] = Buffer.byteLength(body);
-        req.write(body);
-      }
-    }
-    req.end();
-  });
+  return googleHttp.request(method, url, headers, body);
 }
+
 
 function base64url(input) {
   return Buffer.from(input).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');

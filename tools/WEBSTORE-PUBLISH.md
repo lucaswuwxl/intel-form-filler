@@ -135,9 +135,25 @@ node tools/publish-webstore.js --zip release/ai-form-filler-1.3.0.zip --item-id 
 ## 注意事项
 
 - 需要能**直连 Google API** 的网络。当前机器如果有 `HTTP_PROXY=http://127.0.0.1:9` 等失效代理变量，需要先修复代理或取消代理后再执行。
+- **走代理**：脚本和 Node 都不读系统代理（Node 的 `https.request` 不认 `HTTPS_PROXY`，直连会 `ETIMEDOUT`）。上传/发布前显式设置环境变量，脚本会通过 `tools/google-http.js` 用 CONNECT 隧道送进代理：
+
+  ```powershell
+  $env:HTTPS_PROXY = "http://127.0.0.1:10809"
+  $env:HTTP_PROXY  = "http://127.0.0.1:10809"
+  node tools/publish-webstore.js --status --item-id icphdpdklolemhlljeemankinabcdpig
+  ```
+
+  也可以用 `AFF_PROXY` 单独指定，优先级：`AFF_PROXY` > `HTTPS_PROXY` > `HTTP_PROXY`。想验证代理是否真的通了，跑：
+
+  ```
+  node -e "require('./tools/google-http').request('POST','https://oauth2.googleapis.com/token',{'Content-Type':'application/x-www-form-urlencoded'},'grant_type=none').then(r=>console.log(r.status, r.text.slice(0,80)))"
+  ```
+
+  返回 `400 unsupported_grant_type` 就说明请求确实到了 Google（不是本地超时）。
 - 授权时如果本机 `8080` 端口被占用（例如被 AgentService 占用），脚本无法启动本地回调服务，改用方式 B（`--print-url` + `--code`）即可，无需杀进程。
 - 脚本只负责上传 / 发布，商店审核、隐私声明、商品详情仍需在后台维护。
 - 发布后建议去管理后台确认 `发布状态`，如被拒审会给出原因。
+- 同意屏幕停在 **Testing** 状态时，发出的 refresh token 只有 **7 天**有效期；要长期使用请在 `OAuth 同意屏幕` 里把应用发布到 **In production**。
 
 ## 常见问题
 
