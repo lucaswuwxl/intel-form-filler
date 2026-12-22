@@ -41,9 +41,13 @@ if (-not $SkipE2E) {
   Invoke-Step "Local extension E2E test" {
     npm run test:e2e
   }
+
+  Invoke-Step "Shortcut target E2E test" {
+    npm run test:e2e:target
+  }
 } else {
   Write-Host ""
-  Write-Host "==> Local extension E2E test"
+  Write-Host "==> Local extension E2E tests"
   Write-Host "Skipped by -SkipE2E."
 }
 

@@ -6,6 +6,7 @@
     "check": "node --check background.js && node --check content.js && node --check options/options.js && node --check popup/popup.js",
     "test": "npm run release:check",
     "test:e2e": "node tools/verify-fill.js",
+    "test:e2e:target": "node tools/verify-target.js",
     "test:cloudbase": "node --check cloudbase/index.js",
     "test:e2e:live": "node tools/verify-tencent-live.js",
     "package": "npm run package:extension",

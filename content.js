@@ -20,6 +20,13 @@
   let aiTotalUsage = 0;
   let lastRightClickedField = null;
   let fillLoadingOverlay = null;
+  // 快捷键的目标锚点：只认光标（activeElement / 近期 focus），不认 DOM 顺序与 hover
+  let lastFocusedInput = null;
+  let lastFocusAt = 0;
+  let lastPointer = { x: 0, y: 0, at: 0 };
+  let lastFillSnapshot = null;
+  let formPickerEl = null;
+  let formPickerIndex = 0;
   let activePreviewCleanup = null;
   const FREE_AI_TOTAL_LIMIT = 10;
   const CUSTOM_PROFILE_FIELD_LIMIT = 100;
@@ -419,7 +426,7 @@
   }
 
   // 统一的降级出口：模型不可用 / 未配置 / 返回空时，用本地档案把能填的先填了
-  async function finishWithLocalProfile(fields, form, btn, profile, surveyMode, reason) {
+  async function finishWithLocalProfile(fields, form, btn, profile, surveyMode, reason, controlsOverride) {
     hideFillLoading();
     if (surveyMode) return false;
     const result = buildLocalProfileResult(fields, profile, surveyMode);
@@ -434,11 +441,11 @@
       await showPreview(fields, result, form, btn, profile, surveyMode, { notice: notice });
       return true;
     }
-    applyFill(fields, result, form);
+    applyFill(fields, result, form, controlsOverride);
     autoLearnFromAI(result, profile, fields);
     incrementDailyCount();
     attachLearningListener(form);
-    showToast('模型不可用，已用本地档案填充 ' + count + ' 个字段');
+    showToast('模型不可用，已用本地档案填充 ' + count + ' 个字段', false, undoLastFill);
     return true;
   }
 
@@ -454,9 +461,9 @@
     return Array.from(container.querySelectorAll(FIELD_SELECTOR)).filter(isVisibleControl);
   }
 
-  function extractFields(form) {
+  function extractFields(form, controlsOverride) {
     const fields = [];
-    const inputs = getVisibleControls(form);
+    const inputs = (controlsOverride && controlsOverride.length) ? controlsOverride : getVisibleControls(form);
     inputs.forEach((el, idx) => {
       const isEditable = el.isContentEditable;
       const label = findLabel(el, form);
@@ -518,8 +525,8 @@
     });
     return options.join(', ');
   }
-function triggerGlow(form) {
-    var inputs = getVisibleControls(form);
+function triggerGlow(form, controlsOverride) {
+    var inputs = (controlsOverride && controlsOverride.length) ? controlsOverride : getVisibleControls(form);
     inputs.forEach(function(el, i) {
       setTimeout(function() {
         el.classList.add('aff-glow');
@@ -1149,6 +1156,315 @@ function triggerGlow(form) {
     return container.querySelectorAll(FIELD_SELECTOR).length >= 2 ? container : null;
   }
 
+  // ===== 目标表单判定：光标优先 > 近期焦点 > 唯一可见表单 > 有歧义时让用户选 =====
+  const FOCUS_ANCHOR_TTL_MS = 15000;
+  const CLUSTER_GAP_PX = 160;
+  const CLUSTER_CROSS_COLUMN_PX = 800;
+  const SEARCH_BOX_HINT = /(^|[-_ ])q$|\bsearch\b|搜索|关键词|keyword|query/i;
+
+  function looksLikeSearchBox(el) {
+    if (!el) return false;
+    if (String(el.type || '').toLowerCase() === 'search') return true;
+    if (el.closest && el.closest('[role="search"]')) return true;
+    if (el.closest && el.closest('form, [role="form"]')) return false;
+    var hint = [
+      el.name || '',
+      el.id || '',
+      el.placeholder || '',
+      (el.getAttribute && el.getAttribute('aria-label')) || '',
+    ].join(' ');
+    return SEARCH_BOX_HINT.test(hint);
+  }
+
+  function commonAncestorOf(els) {
+    if (!els || !els.length) return null;
+    var node = els[0].parentElement;
+    while (node && node !== document.documentElement) {
+      var holdsAll = true;
+      for (var i = 1; i < els.length; i++) {
+        if (!node.contains(els[i])) { holdsAll = false; break; }
+      }
+      if (holdsAll) return node;
+      node = node.parentElement;
+    }
+    return document.body;
+  }
+
+  function clusterDistance(cluster) {
+    var r = cluster.container.getBoundingClientRect();
+    var cx = r.left + r.width / 2;
+    var cy = r.top + r.height / 2;
+    var fresh = lastPointer.at && (Date.now() - lastPointer.at) < 5000;
+    var px = fresh ? lastPointer.x : window.innerWidth / 2;
+    var py = fresh ? lastPointer.y : window.innerHeight / 2;
+    return (cx - px) * (cx - px) + (cy - py) * (cy - py);
+  }
+
+  function sortClustersByPointer(clusters) {
+    return clusters.slice().sort(function(a, b) { return clusterDistance(a) - clusterDistance(b); });
+  }
+
+  function dedupeNestedClusters(clusters) {
+    var out = [];
+    clusters.forEach(function(c) {
+      for (var i = 0; i < out.length; i++) {
+        if (out[i].container === c.container) {
+          if (c.controls.length > out[i].controls.length) out[i] = c;
+          return;
+        }
+      }
+      if (out.some(function(o) { return c.container.contains(o.container); })) return;
+      out = out.filter(function(o) { return !c.container.contains(o.container); });
+      out.push(c);
+    });
+    return out;
+  }
+
+  // 页面里"独立成块"的可见表单：优先 <form>/[role=form]/fieldset，没有就按 div 聚簇
+  function collectVisibleFieldClusters() {
+    var real = [];
+    var div = [];
+    try {
+      document.querySelectorAll('form, [role="form"], fieldset').forEach(function(c) {
+        if (c.tagName === 'FIELDSET' && c.closest('form')) return;
+        var controls = getVisibleControls(c);
+        if (controls.length < 2) return;
+        var r = c.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) return;
+        if (r.bottom < 0 || r.top > window.innerHeight) return;
+        real.push({ container: c, controls: controls });
+      });
+    } catch (e) {}
+    if (real.length) return sortClustersByPointer(dedupeNestedClusters(real));
+    try {
+      document.querySelectorAll(FIELD_SELECTOR).forEach(function(el) {
+        if (!isVisibleControl(el) || looksLikeSearchBox(el)) return;
+        var r = el.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > window.innerHeight) return;
+        var cluster = divClusterFor(el);
+        if (cluster) div.push(cluster);
+      });
+    } catch (e) {}
+    return sortClustersByPointer(dedupeNestedClusters(div));
+  }
+
+  // div 布局（很多 SPA 没有 <form>）：以锚定字段为中心按"视觉相邻"聚成一簇，
+  // 遇到纵向断层（另一个分区）或换栏就停，避免把整页输入框当成一张表
+  function divClusterFor(anchor) {
+    var all = [];
+    try {
+      document.querySelectorAll(FIELD_SELECTOR).forEach(function(el) {
+        if (!isVisibleControl(el)) return;
+        if (looksLikeSearchBox(el)) return;  // 搜索框不参与聚簇
+        all.push(el);
+      });
+    } catch (e) {}
+    if (all.length < 2) return null;
+    var ar = anchor.getBoundingClientRect();
+    var picked = [anchor];
+    var top = ar.top, bottom = ar.bottom, changed = true, guard = 0;
+    while (changed && guard++ < 6) {
+      changed = false;
+      all.forEach(function(el) {
+        if (picked.indexOf(el) !== -1) return;
+        var r = el.getBoundingClientRect();
+        if (r.bottom < top - CLUSTER_GAP_PX || r.top > bottom + CLUSTER_GAP_PX) return;
+        if (r.right < ar.left - CLUSTER_CROSS_COLUMN_PX || r.left > ar.right + CLUSTER_CROSS_COLUMN_PX) return;
+        picked.push(el);
+        top = Math.min(top, r.top);
+        bottom = Math.max(bottom, r.bottom);
+        changed = true;
+      });
+    }
+    if (picked.length < 2) return null;
+    return { container: commonAncestorOf(picked) || anchor.parentElement, controls: picked };
+  }
+
+  function fieldClusterFor(anchor) {
+    if (!anchor || !anchor.isConnected) return null;
+    var realForm = anchor.closest('form, [role="form"]');
+    if (realForm) {
+      var controls = getVisibleControls(realForm);
+      if (controls.length >= 1) return { container: realForm, controls: controls };
+    }
+    return divClusterFor(anchor);
+  }
+
+  function shortFieldName(field) {
+    if (!field) return '';
+    var s = field.questionSummary || field.labelSummary || field.label || field.placeholder || field.name || '';
+    return String(s).replace(/\s+/g, ' ').trim().slice(0, 24);
+  }
+
+  function describeFields(fields) {
+    if (!fields || !fields.length) return '未命名字段';
+    var names = fields.map(shortFieldName).filter(Boolean).slice(0, 3);
+    return (names.length ? names.join(' / ') : '未命名字段') + '，共 ' + fields.length + ' 个字段';
+  }
+
+  function resolveFillTarget() {
+    var active = document.activeElement;
+    var anchor = (active && active.closest && isFillableElement(active)) ? active.closest(FIELD_SELECTOR) : null;
+    if (!anchor && lastFocusedInput && lastFocusedInput.isConnected && (Date.now() - lastFocusAt) < FOCUS_ANCHOR_TTL_MS) {
+      anchor = lastFocusedInput;
+    }
+    if (anchor && anchor.isConnected) {
+      if (looksLikeSearchBox(anchor)) {
+        return { kind: 'single', anchor: anchor, confidence: 'high', reason: 'search' };
+      }
+      var cluster = fieldClusterFor(anchor);
+      if (cluster) return { kind: 'cluster', anchor: anchor, cluster: cluster, confidence: 'high' };
+      return { kind: 'single', anchor: anchor, confidence: 'high' };
+    }
+    var containers = collectVisibleFieldClusters();
+    if (containers.length === 1) {
+      return { kind: 'cluster', cluster: containers[0], confidence: 'medium' };
+    }
+    if (containers.length > 1) {
+      return { kind: 'ambiguous', candidates: containers, confidence: 'low' };
+    }
+    return null;
+  }
+
+  function dummyFillButton() {
+    return {
+      classList: { add: function() {}, remove: function() {}, contains: function() { return false; } },
+      getAttribute: function() { return null; },
+      setAttribute: function() {},
+      innerHTML: '',
+      title: '',
+    };
+  }
+
+  function fillResolvedTarget(target) {
+    var form, controls = null, singleEl = null;
+    if (target.reason === 'search') {
+      showToast('这里是搜索框，不是要填的表单；先点进目标输入框再按快捷键', true);
+      return;
+    }
+    if (target.kind === 'cluster') {
+      form = target.cluster.container;
+      controls = target.cluster.controls;
+    } else {
+      singleEl = target.anchor;
+      form = singleEl.closest('form, [role="form"]') || findFormContainer(singleEl) || singleEl.parentElement;
+    }
+    if (!form) {
+      showToast('未检测到可填充的表单', true);
+      return;
+    }
+    var surveyMode = looksLikeSurvey(form);
+    var fields = surveyMode ? extractSurveyFields(form) : extractFields(form, controls);
+    if (!fields || !fields.length) {
+      showToast(target.reason === 'search'
+        ? '这里是搜索框，不是要填的表单；先点进目标输入框再按快捷键'
+        : '未检测到可填充的表单字段', true);
+      return;
+    }
+    if (target.confidence === 'medium') showToast('已定位到：' + describeFields(fields));
+    triggerGlow(form, controls);
+    handleFill(form, dummyFillButton(), singleEl, surveyMode, controls);
+  }
+
+  function closeFormPicker() {
+    if (!formPickerEl) return;
+    formPickerEl.remove();
+    formPickerEl = null;
+  }
+
+  function renderFormPickerSelection() {
+    if (!formPickerEl) return;
+    var items = formPickerEl.querySelectorAll('.aff-picker-item');
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle('aff-picker-item-active', i === formPickerIndex);
+    }
+  }
+
+  function pickFormFromPicker(candidates) {
+    var chosen = candidates[formPickerIndex];
+    if (!chosen) return;
+    closeFormPicker();
+    fillResolvedTarget({ kind: 'cluster', cluster: chosen, confidence: 'low' });
+  }
+
+  function openFormPicker(candidates) {
+    closeFormPicker();
+    var list = candidates.slice(0, 4);
+    var panel = document.createElement('div');
+    panel.className = 'aff-form-picker';
+    var rows = '';
+    list.forEach(function(c, i) {
+      var fields = extractFields(c.container, c.controls);
+      rows += '<div class="aff-picker-item" data-i="' + i + '" title="' + escapeHtml(describeFields(fields)) + '">' +
+        '<span class="aff-picker-index">' + (i + 1) + '</span>' +
+        '<span class="aff-picker-title">' + escapeHtml(describeFields(fields)) + '</span>' +
+        '</div>';
+    });
+    panel.innerHTML = '<div class="aff-picker-head">检测到 ' + candidates.length + ' 个表单，填哪一个？</div>' +
+      rows +
+      '<div class="aff-picker-foot">↑↓ 选择 · Enter 填充 · Esc 取消</div>';
+    panel.__affCandidates = list;
+    document.body.appendChild(panel);
+    formPickerEl = panel;
+    formPickerIndex = 0;
+    renderFormPickerSelection();
+    var fresh = lastPointer.at && (Date.now() - lastPointer.at) < 5000;
+    var x = fresh ? lastPointer.x : (window.innerWidth - 340);
+    var y = fresh ? lastPointer.y : 120;
+    var pr = panel.getBoundingClientRect();
+    panel.style.left = Math.max(8, Math.min(window.innerWidth - pr.width - 8, x + 12)) + 'px';
+    panel.style.top = Math.max(8, Math.min(window.innerHeight - pr.height - 8, y + 12)) + 'px';
+    panel.addEventListener('mousemove', function(e) {
+      var item = e.target.closest ? e.target.closest('.aff-picker-item') : null;
+      if (!item) return;
+      var i = Number(item.getAttribute('data-i'));
+      if (i === formPickerIndex) return;
+      formPickerIndex = i;
+      renderFormPickerSelection();
+      triggerGlow(list[i].container, list[i].controls);
+    });
+    panel.addEventListener('click', function(e) {
+      var item = e.target.closest ? e.target.closest('.aff-picker-item') : null;
+      if (!item) return;
+      formPickerIndex = Number(item.getAttribute('data-i'));
+      pickFormFromPicker(list);
+    });
+  }
+
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      if (formPickerEl) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFormPicker();
+        return;
+      }
+      if (activePreviewCleanup) {
+        e.preventDefault();
+        e.stopPropagation();
+        activePreviewCleanup();
+        return;
+      }
+      if (inlineSuggestDropdown) hideInlineSuggest();
+      return;
+    }
+    if (!formPickerEl) return;
+    var list = formPickerEl.__affCandidates || [];
+    if (!list.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      formPickerIndex = (formPickerIndex + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
+      renderFormPickerSelection();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      pickFormFromPicker(list);
+    }
+  }, true);
+
   var inlineSuggestTimer = null;
   var inlineSuggestSeq = 0;
   var inlineSuggestTarget = null;
@@ -1472,6 +1788,20 @@ function triggerGlow(form) {
     lastRightClickedField = target && target.closest ? target.closest(FIELD_SELECTOR) : null;
   }, true);
 
+  // 快捷键的唯一可信锚点：光标。捕获阶段挂载，避免被页面自己的 focusin 处理打断
+  document.addEventListener('focusin', function(e) {
+    var el = e.target && e.target.closest ? e.target.closest(FIELD_SELECTOR) : null;
+    if (!el || el.disabled || el.readOnly) return;
+    lastFocusedInput = el;
+    lastFocusAt = Date.now();
+  }, true);
+
+  document.addEventListener('mousemove', function(e) {
+    lastPointer.x = e.clientX;
+    lastPointer.y = e.clientY;
+    lastPointer.at = Date.now();
+  }, { passive: true, capture: true });
+
   let scrollTicking = false;
   window.addEventListener('scroll', () => {
     if (!scrollTicking) {
@@ -1544,10 +1874,10 @@ function triggerGlow(form) {
   }
 
   // ===== AI Fill Logic =====
-  async function handleFill(form, btn, singleEl, surveyModeOverride) {
+  async function handleFill(form, btn, singleEl, surveyModeOverride, controlsOverride) {
     const surveyMode = surveyModeOverride !== undefined ? surveyModeOverride : (btn && btn.getAttribute('data-survey') === '1');
     let fallbackProfile = {};
-    const allFields = surveyMode ? extractSurveyFields(form) : extractFields(form);
+    const allFields = surveyMode ? extractSurveyFields(form) : extractFields(form, controlsOverride);
     let fields = allFields;
     if (singleEl) {
       const picked = pickFieldForElement(allFields, singleEl, form, surveyMode);
@@ -1582,7 +1912,7 @@ function triggerGlow(form) {
       // 状态由后台统一判定；查不到状态时先按"可尝试"处理，真失败会走模型异常降级
       const missingConfigReason = aiStatus && aiStatus.ready ? '' : (aiStatus ? aiConfigProblemText(aiStatus) : '');
       if (missingConfigReason) {
-        const filled = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, missingConfigReason);
+        const filled = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, missingConfigReason, controlsOverride);
         if (!filled) showToast(missingConfigReason + (surveyMode ? '，问卷作答需要模型' : '，档案里也没有可匹配的内容'), true);
         return;
       }
@@ -1610,7 +1940,7 @@ function triggerGlow(form) {
             rawResult = await callAI(storage, fields, profileForAI, false, false);
           } catch (retryErr) {
             const retryReason = '模型不可用（' + friendlyModelError(retryErr && retryErr.message) + '）';
-            const filledLocal = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, retryReason);
+            const filledLocal = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, retryReason, controlsOverride);
             if (!filledLocal) showToast(retryReason + '，档案里也没有可匹配的内容', true);
             return;
           }
@@ -1618,7 +1948,7 @@ function triggerGlow(form) {
           // 任何模型侧失败（连不上、超时、Key 失效、返回无法解析）都不再报错，直接降级本地档案匹配
           const reason = '模型不可用（' + friendlyModelError(msg) + '）';
           console.warn('[AIFF] model call failed, falling back to local profile match:', msg);
-          const filledLocal = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, reason);
+          const filledLocal = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, reason, controlsOverride);
           if (!filledLocal) showToast(reason + (surveyMode ? '，问卷作答需要模型' : '，档案里也没有可匹配的内容'), true);
           return;
         }
@@ -1629,7 +1959,7 @@ function triggerGlow(form) {
       filterSensitiveResults(fields, result, profile);
       mergeSensitiveProfileResults(fields, result, profile);
       if (!result || Object.keys(result).length === 0) {
-        const filledLocal = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, '模型没有返回可用结果');
+        const filledLocal = await finishWithLocalProfile(fields, form, btn, profile, surveyMode, '模型没有返回可用结果', controlsOverride);
         if (!filledLocal) showToast('模型没有返回可用结果' + (surveyMode ? '，问卷作答需要模型' : '，档案里也没有可匹配的内容'), true);
         return;
       }
@@ -1646,20 +1976,20 @@ function triggerGlow(form) {
       if (previewMode) {
         hideFillLoading(fillLoading);
         fillLoading = null;
-        await showPreview(fields, result, form, btn, profile, surveyMode);
+        await showPreview(fields, result, form, btn, profile, surveyMode, { target: '目标表单：' + describeFields(fields) });
       } else {
-        applyFill(fields, result, form);
+        applyFill(fields, result, form, controlsOverride);
         if (!surveyMode) autoLearnFromAI(result, profile, fields);
         incrementDailyCount();
         if (!surveyMode) attachLearningListener(form);
-        showToast('已填充 ' + Object.keys(result).length + ' 个字段');
+        showToast('已填充 ' + Object.keys(result).length + ' 个字段', false, undoLastFill);
       }
     } catch (err) {
       console.error('AI Form Filler error:', err);
       // 兜底：连异常分支也优先尝试本地档案匹配，避免用户只看到一个红色报错
       let filledLocal = false;
       try {
-        filledLocal = await finishWithLocalProfile(fields, form, btn, fallbackProfile, surveyMode, '模型不可用（' + friendlyModelError(err && err.message) + '）');
+        filledLocal = await finishWithLocalProfile(fields, form, btn, fallbackProfile, surveyMode, '模型不可用（' + friendlyModelError(err && err.message) + '）', controlsOverride);
       } catch (fallbackErr) {
         console.warn('[AIFF] local fallback failed:', fallbackErr && fallbackErr.message ? fallbackErr.message : fallbackErr);
       }
@@ -2075,8 +2405,55 @@ function triggerGlow(form) {
     return out;
   }
 
-  function applyFill(fields, result, form) {
-    const inputArr = getVisibleControls(form);
+  // 填充前留一份快照：选错表单也能一键回滚，比“判断更聪明”更靠谱
+  function snapshotForUndo(inputArr) {
+    try {
+      var snap = [];
+      inputArr.forEach(function(el) {
+        if (!el || !el.isConnected) return;
+        snap.push({
+          el: el,
+          value: el.isContentEditable ? el.textContent : el.value,
+          checked: (el.type === 'checkbox' || el.type === 'radio') ? el.checked : null,
+        });
+      });
+      lastFillSnapshot = snap.length ? snap : null;
+    } catch (e) {
+      lastFillSnapshot = null;
+    }
+  }
+
+  function undoLastFill() {
+    if (!lastFillSnapshot || !lastFillSnapshot.length) {
+      showToast('没有可撤销的填充', true);
+      return;
+    }
+    lastFillSnapshot.forEach(function(item) {
+      var el = item.el;
+      if (!el || !el.isConnected) return;
+      try {
+        if (item.checked !== null) {
+          el.checked = item.checked;
+        } else if (el.isContentEditable) {
+          el.textContent = item.value;
+        } else {
+          var proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype
+            : (el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype);
+          var setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+          setter.call(el, item.value);
+        }
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        el.classList.remove('aff-filled');
+      } catch (e) {}
+    });
+    lastFillSnapshot = null;
+    showToast('已撤销上一次填充');
+  }
+
+  function applyFill(fields, result, form, controlsOverride) {
+    const inputArr = (controlsOverride && controlsOverride.length) ? controlsOverride : getVisibleControls(form);
+    snapshotForUndo(inputArr);
     const nativeInputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     const nativeTextareaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
     console.log('[AIFF] applyFill called, result keys:', Object.keys(result), 'fields count:', fields.length);
@@ -2314,8 +2691,10 @@ function triggerGlow(form) {
           '</div>';
       }
       var noticeText = opts && opts.notice ? String(opts.notice) : '';
+      var targetText = opts && opts.target ? String(opts.target) : '';
       overlay.innerHTML = '<div class="aff-preview">' +
         '<h3><span class="aff-drag-grip">⠿</span>' + (surveyMode ? '问卷/试卷作答预览' : '预览填充内容') + '</h3>' +
+        (targetText ? '<div class="aff-preview-target">' + escapeHtml(targetText) + '</div>' : '') +
         (noticeText ? '<div class="aff-preview-notice">' + escapeHtml(noticeText) + '</div>' : '') +
         itemsHtml +
         '<div class="aff-preview-actions">' +
@@ -2630,10 +3009,25 @@ function triggerGlow(form) {
     popup.querySelector('.aff-text-popup-close').onclick = function() { popup.remove(); };
     popup.addEventListener('click', function(e) { if (e.target === popup) popup.remove(); });
   }
-function showToast(msg, isError) {
+function showToast(msg, isError, action) {
     const toast = document.createElement('div');
     toast.className = 'aff-toast' + (isError ? ' aff-error' : '');
-    toast.textContent = msg;
+    var text = document.createElement('span');
+    text.className = 'aff-toast-text';
+    text.textContent = msg;
+    toast.appendChild(text);
+    if (typeof action === 'function') {
+      var undoBtn = document.createElement('button');
+      undoBtn.className = 'aff-toast-action';
+      undoBtn.textContent = '撤销';
+      undoBtn.addEventListener('click', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        toast.remove();
+        action();
+      });
+      toast.appendChild(undoBtn);
+    }
     document.body.appendChild(toast);
     setTimeout(function() { toast.remove(); }, 2500);
   }
@@ -2697,22 +3091,21 @@ function showToast(msg, isError) {
         sendResponse({ ok: true });
         return;
       }
-      var form = activeForm || document.querySelector('form') || findFallbackFormContainer();
-      if (!form) {
+      // 目标由光标决定，不再用"页面上第一个 form"兜底
+      var target = resolveFillTarget();
+      if (!target) {
         // 没有表单不是错误：随处问本来就是“任意页面都能用”，直接开输入态让用户提问
         showAskPreview('', '', { composer: true }).catch(function() {});
         sendResponse({ ok: true, mode: 'ask' });
         return;
       }
-      var btn = currentBtn;
-      if (!btn) {
-        showButtonForForm(form);
-        setTimeout(function() {
-          if (currentBtn) handleFill(form, currentBtn, null);
-        }, 150);
-      } else {
-        handleFill(form, btn, null);
+      if (target.kind === 'ambiguous') {
+        // 多个表单且没有光标：不静默猜，让用户选一个
+        openFormPicker(target.candidates);
+        sendResponse({ ok: true, mode: 'pick' });
+        return;
       }
+      fillResolvedTarget(target);
       sendResponse({ ok: true });
     }
   });

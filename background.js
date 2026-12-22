@@ -383,6 +383,43 @@ async function findFrameWithSelection(tabId) {
   }
 }
 
+// 快捷键的目标是"光标所在的那张表"：先找出真正持有焦点的子框架。
+// 只发给顶层框架时，光标在 iframe 表单里的话顶层拿不到 activeElement，
+// 就会退化成"页面上第一个 form"。
+async function findFrameWithFocus(tabId) {
+  if (!chrome.scripting || !chrome.scripting.executeScript) return null;
+  try {
+    const frames = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      // 返回 0/1/2 打分：2 = 有焦点且光标在可填控件里，1 = 有光标但窗口未聚焦
+      func: () => {
+        try {
+          const el = document.activeElement;
+          if (!el || el === document.body || el === document.documentElement) return 0;
+          const tag = el.tagName;
+          const type = String(el.type || '').toLowerCase();
+          if (!(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable)) return 0;
+          if (['hidden', 'submit', 'button', 'reset', 'image', 'file'].indexOf(type) !== -1) return 0;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) return 0;
+          return document.hasFocus() ? 2 : 1;
+        } catch (e) {
+          return 0;
+        }
+      },
+    });
+    let best = null;
+    (frames || []).forEach(function(f) {
+      const score = (f && typeof f.result === 'number') ? f.result : 0;
+      if (score <= 0) return;
+      if (!best || score > best.score) best = { frameId: f.frameId, score: score };
+    });
+    return best ? best.frameId : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 async function dispatchSmartTrigger(tabId, source) {
   const selection = await findFrameWithSelection(tabId);
   if (selection && selection.frameId !== 0) {
@@ -394,7 +431,8 @@ async function dispatchSmartTrigger(tabId, source) {
     );
     return;
   }
-  const options = source === 'shortcut' ? { frameId: 0 } : undefined;
+  const focusFrame = source === 'shortcut' ? await findFrameWithFocus(tabId) : null;
+  const options = source === 'shortcut' ? { frameId: focusFrame == null ? 0 : focusFrame } : undefined;
   chrome.tabs.sendMessage(tabId, { type: 'triggerFill', source }, options, function() {
     if (chrome.runtime.lastError && options) {
       // 顶层框架没有内容脚本时退回广播，保持旧行为

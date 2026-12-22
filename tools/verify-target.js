@@ -1,0 +1,272 @@
+// 快捷键目标判定验证：多表单页面上，"填哪张表"必须跟着光标，而不是页面顺序。
+'use strict';
+const { chromium } = require('playwright-core');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+
+const EXT_PATH = process.env.EXT_PATH || path.resolve(__dirname, '..');
+const CHROME = process.env.CHROME_PATH || 'C:/Users/lucas/AppData/Local/ms-playwright/chromium-1091/chrome-win/chrome.exe';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+function multiPage() {
+  return `<!doctype html><html><head><meta charset="utf-8"><title>多表单页</title>
+<style>
+body{margin:0;font:14px/1.4 sans-serif}
+.wrap{padding:16px}
+.search{margin-bottom:40px}
+.section{margin:0 0 190px}
+.section h2{font-size:13px;margin:0 0 6px;color:#666;font-weight:600}
+.row{margin-bottom:10px}
+label{display:block;font-size:12px;color:#444}
+input{width:320px;height:34px;padding:0 8px;border:1px solid #ccc;border-radius:4px}
+</style></head><body>
+<div class="wrap">
+  <div class="search"><input id="site-search" name="q" type="search" placeholder="搜索内容"></div>
+  <div class="section" id="secA"><h2>收货信息</h2>
+    <div class="row"><label for="a-name">姓名</label><input id="a-name" name="a-name"></div>
+    <div class="row"><label for="a-email">邮箱</label><input id="a-email" name="a-email"></div>
+  </div>
+  <div class="section" id="secB"><h2>公司信息</h2>
+    <div class="row"><label for="b-company">公司</label><input id="b-company" name="b-company"></div>
+    <div class="row"><label for="b-position">职位</label><input id="b-position" name="b-position"></div>
+  </div>
+  <div class="section" id="secC"><h2>联系方式</h2>
+    <div class="row"><label for="c-phone">电话</label><input id="c-phone" name="c-phone"></div>
+    <div class="row"><label for="c-address">地址</label><input id="c-address" name="c-address"></div>
+  </div>
+  <iframe id="frm" src="/frame-form" style="width:520px;height:220px;border:1px solid #ddd"></iframe>
+</div>
+</body></html>`;
+}
+
+function framePage() {
+  return `<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:10px;font:13px sans-serif">
+  <div id="fsec">
+    <div><label for="f-name">姓名</label><input id="f-name" name="f-name" style="width:200px;height:30px"></div>
+    <div><label for="f-email">邮箱</label><input id="f-email" name="f-email" style="width:200px;height:30px"></div>
+  </div>
+</body></html>`;
+}
+
+(async () => {
+  let lastRequestFields = null;
+  let requestCount = 0;
+
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (req.method === 'POST' && u.pathname === '/mock') {
+      let body = '';
+      req.on('data', c => { body += c; });
+      req.on('end', () => {
+        let parsed = {};
+        try { parsed = JSON.parse(body); } catch (e) {}
+        const text = (parsed.messages || []).map(m => String(m.content || '')).join('\n');
+        const fields = [];
+        text.split('\n').forEach(line => {
+          if (line.indexOf('Field ') !== 0) return;
+          const idxM = line.match(/^Field (\d+):/);
+          const nameM = line.match(/name: "([^"]*)"/);
+          fields.push({ index: idxM ? Number(idxM[1]) : fields.length, name: nameM ? nameM[1] : '' });
+        });
+        lastRequestFields = fields;
+        requestCount += 1;
+        const result = {};
+        fields.forEach(f => { result[String(f.index)] = 'filled-' + f.name; });
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ choices: [{ message: { content: '{{JSON}}' + JSON.stringify(result) + '{{/JSON}}' } }] }));
+      });
+      return;
+    }
+    if (u.pathname === '/mock' && requestCount !== undefined) {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (u.pathname === '/frame-form') return res.end(framePage());
+    res.end(multiPage());
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const base = 'http://127.0.0.1:' + port;
+  const mockEndpoint = base + '/mock';
+
+  const userDataDir = path.join(os.tmpdir(), 'aff-verify-target-' + Date.now());
+  let ctx = null;
+  const results = [];
+  const ok = (name, cond, detail) => {
+    results.push({ name, ok: !!cond });
+    console.log((cond ? 'PASS' : 'FAIL') + ' | ' + name + (detail ? ' | ' + detail : ''));
+  };
+
+  try {
+    ctx = await chromium.launchPersistentContext(userDataDir, {
+      headless: false,
+      viewport: { width: 1100, height: 900 },
+      executablePath: CHROME,
+      args: ['--disable-extensions-except=' + EXT_PATH, '--load-extension=' + EXT_PATH],
+    });
+
+    let extId = null;
+    for (let i = 0; i < 50 && !extId; i++) {
+      for (const sw of ctx.serviceWorkers()) {
+        const m = sw.url().match(/chrome-extension:\/\/([a-p]{32})\//);
+        if (m) extId = m[1];
+      }
+      if (!extId) await wait(300);
+    }
+    ok('extension loaded', !!extId, extId || 'none');
+    if (!extId) { process.exitCode = 1; return; }
+
+    const page = ctx.pages()[0] || await ctx.newPage();
+    const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker', { timeout: 10000 });
+
+    // 只配 mock 通道，previewMode 关闭，便于直接断言落值
+    await page.goto('chrome-extension://' + extId + '/options/options.html');
+    await page.waitForSelector('#apiProvider', { timeout: 8000 });
+    await page.evaluate(async (endpoint) => {
+      await new Promise(r => chrome.storage.sync.set({
+        enabled: true,
+        previewMode: false,
+        aiRecommend: false,
+        learningMode: false,
+        licenseActive: true,
+        licenseKey: 'TEST-PRO-KEY',
+        inlineSuggest: false,
+        apiProvider: 'custom',
+        apiEndpoint: endpoint,
+        apiModel: 'mock-model',
+      }, r));
+      await new Promise(r => chrome.storage.local.set({ apiKey: 'sk-test', profile: { name: '张三' } }, r));
+    }, mockEndpoint);
+
+    async function gotoMulti() {
+      await page.goto(base + '/multi');
+      await page.waitForSelector('#secC h2', { timeout: 5000 });
+      await page.waitForSelector('#frm');
+      await page.bringToFront();
+      await wait(200);
+    }
+
+    async function dispatchShortcut() {
+      const tabId = await sw.evaluate(async () => {
+        const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+        return tabs[0] ? tabs[0].id : null;
+      });
+      await sw.evaluate(async (id) => { await dispatchSmartTrigger(id, 'shortcut'); }, tabId);
+    }
+
+    // --- 1. 光标在 B 表单：只填 B ---
+    await gotoMulti();
+    await page.locator('#b-company').focus();
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await page.waitForFunction(() => document.querySelector('#b-company').value.indexOf('filled-') === 0, null, { timeout: 10000 }).catch(() => {});
+    const names1 = (lastRequestFields || []).map(f => f.name);
+    ok('caret form only: request carried exactly B fields',
+      names1.length === 2 && names1.indexOf('b-company') >= 0 && names1.indexOf('b-position') >= 0,
+      JSON.stringify(names1));
+    const vals1 = await page.evaluate(() => ({
+      aName: document.querySelector('#a-name').value,
+      aEmail: document.querySelector('#a-email').value,
+      bCompany: document.querySelector('#b-company').value,
+      bPosition: document.querySelector('#b-position').value,
+      cPhone: document.querySelector('#c-phone').value,
+    }));
+    ok('caret form only: B filled, A/C untouched',
+      vals1.bCompany === 'filled-b-company' && vals1.bPosition === 'filled-b-position' && !vals1.aName && !vals1.aEmail && !vals1.cPhone,
+      JSON.stringify(vals1));
+
+    // 撤销按钮把值回滚
+    const hasUndo = await page.evaluate(() => !!document.querySelector('.aff-toast-action'));
+    ok('toast exposes undo action', hasUndo);
+    if (hasUndo) {
+      await page.click('.aff-toast-action');
+      await wait(300);
+      const afterUndo = await page.evaluate(() => document.querySelector('#b-company').value);
+      ok('undo restores previous value', afterUndo === '', 'value=' + JSON.stringify(afterUndo));
+    }
+
+    // --- 2. 无光标 + 多个表单：弹选择器，Enter 后只填一个 ---
+    await gotoMulti();
+    await page.click('#secA h2');
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await page.waitForSelector('.aff-form-picker', { timeout: 5000 }).catch(() => {});
+    const picker = await page.evaluate(() => {
+      const p = document.querySelector('.aff-form-picker');
+      if (!p) return null;
+      return { items: p.querySelectorAll('.aff-picker-item').length, head: p.querySelector('.aff-picker-head').textContent };
+    });
+    ok('ambiguous page shows form picker with 3 candidates', picker && picker.items === 3, JSON.stringify(picker));
+    if (picker) {
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => {
+        return Array.from(document.querySelectorAll('input')).filter(i => /\bfilled-/.test(i.value)).length > 0;
+      }, null, { timeout: 10000 }).catch(() => {});
+      const names2 = (lastRequestFields || []).map(f => f.name);
+      const secsFilled = await page.evaluate(() => {
+        const out = {};
+        ['secA', 'secB', 'secC'].forEach(id => {
+          const sec = document.querySelector('#' + id);
+          out[id] = Array.from(sec.querySelectorAll('input')).filter(i => i.value.indexOf('filled-') === 0).length;
+        });
+        return out;
+      });
+      const oneSection = Object.values(secsFilled).filter(n => n > 0).length === 1;
+      ok('picker Enter fills exactly one chosen form', names2.length === 2 && oneSection, JSON.stringify({ names2, secsFilled }));
+      const pickerGone = await page.evaluate(() => !document.querySelector('.aff-form-picker'));
+      ok('picker closes after picking', pickerGone);
+    }
+
+    // --- 3. 光标在搜索框：不把它当成表单 ---
+    await gotoMulti();
+    await page.locator('#site-search').focus();
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await wait(700);
+    const searchCase = await page.evaluate(() => {
+      const t = document.querySelector('.aff-toast');
+      const inputs = Array.from(document.querySelectorAll('input')).map(i => i.value);
+      return { toast: t ? t.textContent : '', inputs };
+    });
+    ok('search box is not treated as a fillable form',
+      /搜索框/.test(searchCase.toast) && (lastRequestFields || []).length === 0 &&
+      searchCase.inputs.every(v => v.indexOf('filled-') !== 0),
+      JSON.stringify({ toast: searchCase.toast, sent: (lastRequestFields || []).length }));
+
+    // --- 4. 光标在 iframe 表单里：路由到那个框架 ---
+    await gotoMulti();
+    const frame = page.frameLocator('#frm');
+    await frame.locator('#f-name').focus();
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await page.waitForFunction(() => {
+      const f = document.querySelector('#frm');
+      try {
+        const inner = f.contentDocument;
+        return !!(inner && /filled-/.test(inner.querySelector('#f-name').value));
+      } catch (e) { return false; }
+    }, null, { timeout: 10000 }).catch(() => {});
+    const names4 = (lastRequestFields || []).map(f => f.name);
+    ok('iframe focus routes fill to that frame',
+      names4.length === 2 && names4.indexOf('f-name') >= 0 && names4.indexOf('f-email') >= 0,
+      JSON.stringify(names4));
+    const topUntouched = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll('.wrap input')).every(i => i.value.indexOf('filled-') !== 0);
+    });
+    ok('iframe fill leaves top page untouched', topUntouched);
+
+    const failed = results.filter(r => !r.ok);
+    console.log('\n' + (results.length - failed.length) + '/' + results.length + ' checks passed');
+    if (failed.length) process.exitCode = 1;
+  } catch (e) {
+    console.error('ERROR', e);
+    process.exitCode = 1;
+  } finally {
+    if (ctx) await ctx.close().catch(() => {});
+    server.close();
+  }
+})();
