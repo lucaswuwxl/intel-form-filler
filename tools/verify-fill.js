@@ -3002,6 +3002,46 @@ function parseSurveyQuestions(userMessage) {
       defaultCandidateValue === "multi-one@example.com",
       defaultCandidateValue);
 
+    // 自定义字段名带序号（email1 / email2 / 邮箱3）：必须认出是“同一类邮箱”并给下拉
+    await syncStorage({
+      enabled: true, previewMode: true, aiRecommend: true, learningMode: false,
+      licenseActive: false, licenseKey: "",
+      apiProvider: "ollama", apiEndpoint: "http://127.0.0.1:1/v1/chat/completions", apiModel: "local-test-model",
+    }, {
+      profile: {
+        name: "张三",
+        email1: "one@example.com",
+        email2: "two@example.com",
+        "邮箱3": "three@example.com",
+        address: "成都市武侯区天府大道1号",
+      },
+      apiKey: "",
+    });
+    await page.goto("http://127.0.0.1:" + port + "/localpage");
+    await page.waitForSelector("#lname", { timeout: 5000 });
+    await page.locator("#lname").focus();
+    await page.waitForSelector(".aff-btn.aff-visible", { timeout: 8000 });
+    await page.click(".aff-btn");
+    await page.waitForSelector(".aff-preview-overlay", { timeout: 20000 });
+    const numberedKeyCandidates = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll(".aff-preview-item"));
+      const emailRow = rows.find((r) => ((r.querySelector(".aff-preview-label") || {}).textContent || "") === "Email address");
+      const sel = emailRow ? emailRow.querySelector(".aff-preview-select") : null;
+      return {
+        options: sel ? Array.from(sel.options).map((o) => o.value) : [],
+        notice: document.querySelector(".aff-preview-notice") ? document.querySelector(".aff-preview-notice").textContent : "",
+      };
+    });
+    ok("numbered custom profile keys (email1/email2/邮箱3) become one email candidate group",
+      numberedKeyCandidates.options.length === 3 &&
+        numberedKeyCandidates.options.indexOf("one@example.com") >= 0 &&
+        numberedKeyCandidates.options.indexOf("two@example.com") >= 0 &&
+        numberedKeyCandidates.options.indexOf("three@example.com") >= 0 &&
+        numberedKeyCandidates.options.indexOf("成都市武侯区天府大道1号") === -1,
+      JSON.stringify(numberedKeyCandidates));
+    await page.click("#aff-cancel");
+    await wait(200);
+
     // 地址写成 Ollama 原生 /api/chat：必须被改写成 OpenAI 兼容路径，否则只会拿到 NDJSON 流
     await syncStorage({
       enabled: true, previewMode: true, aiRecommend: false, learningMode: false,

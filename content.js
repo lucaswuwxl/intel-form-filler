@@ -324,11 +324,41 @@
     ].filter(Boolean).join(' '));
   }
 
+  // email1 / email2 / 邮箱3 / 邮箱（备用）这类“同一类信息的第 N 条”要当成同一族：
+  // 去掉尾部序号和括注，剩下的才是语义主体，否则自定义字段根本匹配不上表单
+  function profileKeyFamily(key) {
+    var norm = normalizeFieldKey(key);
+    if (!norm) return '';
+    var stripped = norm
+      .replace(/[（(【\[][^)）】\]]*[)）】\]]/g, '')
+      .replace(/[0-9０-９①②③④⑤⑥⑦⑧⑨零一二三四五六七八九十]+$/g, '')
+      .replace(/(备用|第二|第三|常用|默认|主用|primary|default|backup|alternate|second)$/g, '');
+    return stripped || norm;
+  }
+
+  // 把同族字段再归到“标准字段”（邮箱3 → 邮箱 → email），这样三个自定义邮箱能凑成一组候选
+  function profileKeyGroup(key) {
+    var family = profileKeyFamily(key);
+    if (!family) return '';
+    var lower = String(key || '').toLowerCase().trim();
+    if (PROFILE_KEY_ALIASES[lower]) return lower;
+    for (var canon in PROFILE_KEY_ALIASES) {
+      if (!Object.prototype.hasOwnProperty.call(PROFILE_KEY_ALIASES, canon)) continue;
+      var aliases = PROFILE_KEY_ALIASES[canon];
+      for (var i = 0; i < aliases.length; i++) {
+        if (normalizeFieldKey(aliases[i]) === family) return canon;
+      }
+    }
+    return family;
+  }
+
   function scoreProfileFieldMatch(fieldNorm, profileKey) {
     if (!fieldNorm) return 0;
     var keyNorm = normalizeFieldKey(profileKey);
     if (!keyNorm) return 0;
     var candidates = [keyNorm];
+    var family = profileKeyFamily(profileKey);
+    if (family && family !== keyNorm) candidates.push(family);
     var aliases = PROFILE_KEY_ALIASES[String(profileKey || '').toLowerCase()];
     if (aliases) {
       aliases.forEach(function(alias) { candidates.push(normalizeFieldKey(alias)); });
@@ -408,7 +438,7 @@
     return result;
   }
 
-  // 一个字段可能同时命中多条档案（比如 email + 备用邮箱）：把它们都收起来，
+  // 一个字段可能有多条同类档案（email1 / email2 / 邮箱3 / 备用邮箱）：把它们收成一组候选，
   // 预览里给用户下拉挑一个；没有预览时用打分最高的那条。
   function buildLocalProfileCandidates(fields, profile) {
     var out = {};
@@ -417,7 +447,7 @@
       var value = profile[key];
       return value !== undefined && value !== null && String(value).trim() !== '';
     }).map(function(key) {
-      return { key: key, value: String(profile[key]).trim() };
+      return { key: key, value: String(profile[key]).trim(), group: profileKeyGroup(key) };
     });
     if (!entries.length) return out;
     (fields || []).forEach(function(field, idx) {
@@ -425,24 +455,29 @@
       if (isSensitiveFieldDescriptor(field) || isPasswordFieldDescriptor(field)) return;
       var hint = localFieldHintText(field);
       if (!hint) return;
-      var scored = [];
+      // 先找最像的那条档案，只把它所在的“同一类”收成候选，
+      // 避免把地址、公司名这种沾边的字段也塞进邮箱的下拉里
+      var bestScore = 0;
+      var bestGroup = '';
       entries.forEach(function(entry) {
         var baseScore = scoreProfileFieldMatch(hint, entry.key);
         if (baseScore < 65) return;
         var score = baseScore + profileFieldTypeBonus(field, entry.key);
-        if (score < 65) return;
+        if (score >= bestScore && entry.group) {
+          bestScore = score;
+          bestGroup = entry.group;
+        }
+      });
+      if (!bestGroup) return;
+      var values = [];
+      entries.forEach(function(entry) {
+        if (entry.group !== bestGroup || !entry.value) return;
+        if (values.indexOf(entry.value) !== -1) return;
         if (isChoiceLikeField(field)) {
           var optionNorm = normalizeFieldKey(fieldChoiceOptionsText(field));
           if (!optionNorm || optionNorm.indexOf(normalizeFieldKey(entry.value)) === -1) return;
         }
-        scored.push({ score: score, value: entry.value });
-      });
-      if (!scored.length) return;
-      scored.sort(function(a, b) { return b.score - a.score; });
-      var values = [];
-      scored.forEach(function(s) {
-        if (!s.value || values.indexOf(s.value) !== -1) return;
-        values.push(s.value);
+        values.push(entry.value);
       });
       if (values.length > 1) out[String(idx)] = values.slice(0, 6);
     });
