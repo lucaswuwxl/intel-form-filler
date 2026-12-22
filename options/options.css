@@ -63,3 +63,9 @@ select#apiProvider option{background:#1a1a2e;color:#e0e0e0}
 select#apiModelSelect{flex:1;min-width:0;padding:8px 10px;background:#0e0e1a;border:1px solid #2a2a3e;border-radius:6px;color:#e0e0e0;font-size:13px;font-family:inherit;outline:none;cursor:pointer}
 select#apiModelSelect:focus{border-color:#5a5aff}
 select#apiModelSelect option{background:#1a1a2e;color:#e0e0e0}
+
+/* 本地模型放行规则未生效时的提示条（重载扩展后才带静态规则集） */
+.local-origin-notice{display:flex;align-items:center;gap:10px;justify-content:space-between;background:#3a2a12;border:1px solid #6a4a1a;border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:12px;color:#ffcf8a;line-height:1.6}
+.local-origin-notice[hidden]{display:none}
+.local-origin-notice span{flex:1}
+.local-origin-notice button{flex:none}

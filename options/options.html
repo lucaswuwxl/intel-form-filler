@@ -10,6 +10,11 @@
 <div class="container">
 <header><h1>&#10024; AI 填表助手 — 设置</h1></header>
 
+<div id="localOriginNotice" class="local-origin-notice" hidden>
+<span id="localOriginNoticeText">本地模型放行规则还没生效：请在 chrome://extensions 点本扩展的「重新加载」（只需一次）。</span>
+<button type="button" id="openExtensionsBtn" class="btn-sm">打开扩展页</button>
+</div>
+
 <section class="section">
 <h2>API 配置</h2>
 <p class="desc">选择云端服务商，或直接接入本机运行的本地模型（Ollama / LM Studio 等）。本地模型不需要 Key，数据不出本机，也不占用免费 AI 推荐次数。</p>
@@ -115,7 +120,7 @@
 </div>
 
 <footer>
-<p>AI Form Filler v1.5.2 — 免费版：5 个自定义字段、AI 推荐共 10 次；Pro 自定义字段最多 100 个</p>
+<p>AI Form Filler v1.5.3 — 免费版：5 个自定义字段、AI 推荐共 10 次；Pro 自定义字段最多 100 个</p>
 </footer>
 </div>
 <script src="options.js"></script>

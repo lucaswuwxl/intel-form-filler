@@ -186,6 +186,7 @@ document.addEventListener('DOMContentLoaded', () => {
     showModelInputMode();
     // 本地模型：选中即自动读一次本机模型列表，省掉手记模型名
     if (isLocalProvider(provider) || isLocalEndpointUrl(cfg.apiEndpoint)) {
+      refreshLocalOriginNotice();
       detectModels({ silent: true });
     }
   }
@@ -465,13 +466,38 @@ document.addEventListener('DOMContentLoaded', () => {
   function ensureLocalOriginRule() {
     return new Promise(function(resolve) {
       try {
-        chrome.runtime.sendMessage({ type: 'ensureLocalOrigin' }, function() {
+        chrome.runtime.sendMessage({ type: 'ensureLocalOrigin' }, function(res) {
           void chrome.runtime.lastError;
-          resolve();
+          resolve(res || { ok: false, needReload: true });
         });
       } catch (e) {
-        resolve();
+        resolve({ ok: false, needReload: true });
       }
+    });
+  }
+
+  // 静态规则集是随 manifest 发布的，只有扩展被重新加载过才会存在；
+  // 当前跑的是旧版时直接提示用户去 chrome://extensions 点一次「重新加载」。
+  function updateLocalOriginNotice(state) {
+    const box = document.getElementById('localOriginNotice');
+    if (!box) return;
+    const local = isLocalProvider(ap.value) || isLocalEndpointUrl(ae.value || '');
+    const need = !!state && state.needReload === true && local;
+    box.hidden = !need;
+  }
+
+  async function refreshLocalOriginNotice() {
+    try {
+      updateLocalOriginNotice(await ensureLocalOriginRule());
+    } catch (e) {}
+  }
+
+  const openExtensionsBtn = document.getElementById('openExtensionsBtn');
+  if (openExtensionsBtn) {
+    openExtensionsBtn.addEventListener('click', () => {
+      try {
+        chrome.tabs.create({ url: 'chrome://extensions' });
+      } catch (e) {}
     });
   }
 
@@ -492,7 +518,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const key = ak.value.trim();
     const authHeaders = key ? { Authorization: 'Bearer ' + key } : {};
     let ids = [];
-    await ensureLocalOriginRule();
+    updateLocalOriginNotice(await ensureLocalOriginRule());
     try {
       ids = collectModelIds(await fetchJsonQuiet(modelsEndpointFrom(endpoint), 5000, authHeaders));
     } catch (e) {}
@@ -596,6 +622,10 @@ document.addEventListener('DOMContentLoaded', () => {
       clearTimeout(timer);
       if (res.ok) return { ok: true, url: url };
       var text = await res.text();
+      if (res.status === 403 && isLocal && !String(text || '').trim()) {
+        errors.push('HTTP 403 空响应：本地模型的放行规则没生效，请到 chrome://extensions 点本扩展的「重新加载」（只需一次）');
+        break;
+      }
       errors.push('HTTP ' + res.status + ' (' + variant.name + '): ' + compactErrorBody(text));
       if (!shouldRetryChatStatus(res.status)) break;
     }
@@ -616,7 +646,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!ep || (!key && !local)) { tr.textContent = '请填写 API 地址和 Key'; tr.className = 'test-result error'; return; }
     if (!model) { tr.textContent = '请先填写或检测出模型名称'; tr.className = 'test-result error'; return; }
     try {
-      if (local) await ensureLocalOriginRule();
+      if (local) updateLocalOriginNotice(await ensureLocalOriginRule());
       const res = await testCompatibleChatCompletion(ep, key, model, local);
       if (res.ok) {
         ae.value = res.url;

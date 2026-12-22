@@ -3049,6 +3049,31 @@ function parseSurveyQuestions(userMessage) {
         freeQuota.values.join("|").indexOf("13800138000") >= 0 &&
         freeQuota.errorToast === false,
       JSON.stringify({ freeQuota, quotaRecommendCalls }));
+    // 旧版扩展（静态规则集未加载）必须能被界面识别出来，提示用户重新加载
+    {
+      const swNotice = ctx.serviceWorkers()[0];
+      await swNotice.evaluate(async () => {
+        try { await chrome.declarativeNetRequest.updateEnabledRulesets({ disableRulesetIds: ["local_ai_origin"] }); } catch (e) {}
+        try { await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [9001] }); } catch (e) {}
+      });
+      await page.goto("chrome-extension://" + extId + "/options/options.html");
+      await page.waitForSelector("#apiProvider", { timeout: 8000 });
+      // 在界面上切到本地服务商，避免批量 E2E 把 storage.sync 的写配额打满
+      await page.selectOption("#apiProvider", "ollama");
+      await page.waitForTimeout(2500);
+      const notice = await page.evaluate(() => ({
+        hidden: document.getElementById("localOriginNotice").hidden,
+        text: document.getElementById("localOriginNoticeText").textContent.trim(),
+        provider: document.getElementById("apiProvider").value,
+        endpoint: document.getElementById("apiEndpoint").value,
+      }));
+      ok("options page tells user to reload the extension when the origin ruleset is missing",
+        notice.hidden === false && notice.text.indexOf("重新加载") >= 0 && notice.text.indexOf("chrome://extensions") >= 0,
+        JSON.stringify(notice));
+      await swNotice.evaluate(async () => {
+        try { await chrome.declarativeNetRequest.updateEnabledRulesets({ enableRulesetIds: ["local_ai_origin"] }); } catch (e) {}
+      });
+    }
     const uncaught = errors.filter(e => /Uncaught|TypeError|ReferenceError|SyntaxError/.test(e));
     ok('no uncaught page errors', uncaught.length === 0, uncaught.join(' | ') || errors.join(' | ') || 'none');
   } catch (e) {

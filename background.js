@@ -257,6 +257,40 @@ const LOCAL_AI_ORIGIN_RULE_ID = 9001;
 const LOCAL_AI_URL_REGEX = '^http://(?:127\\.0\\.0\\.1|localhost|\\[::1\\]|10\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(?:1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+)(?::\\d+)?/';
 
 let localOriginRuleReady = false;
+let localOriginRuleState = { ready: false, staticRule: false, dynamicRule: false, needReload: false, rulesets: [] };
+
+// 规则是否真的生效：静态规则集来自 manifest，只在扩展被（重新）加载时才存在；
+// 若只有动态规则而没有静态规则集，说明当前跑的是旧版 manifest —— 需要用户在
+// chrome://extensions 点一次「重新加载」，这一点必须能被界面识别出来。
+function readLocalOriginRuleState() {
+  return new Promise(function(resolve) {
+    var dnr = chrome.declarativeNetRequest;
+    var out = { ready: false, staticRule: false, dynamicRule: false, needReload: false, rulesets: [] };
+    if (!dnr || !dnr.getEnabledRulesets) { resolve(out); return; }
+    try {
+      dnr.getEnabledRulesets(function(ids) {
+        void chrome.runtime.lastError;
+        out.rulesets = ids || [];
+        out.staticRule = out.rulesets.indexOf('local_ai_origin') !== -1;
+        if (!dnr.getDynamicRules) { finish(); return; }
+        dnr.getDynamicRules(function(rules) {
+          void chrome.runtime.lastError;
+          out.dynamicRule = (rules || []).some(function(r) {
+            return r && r.id === LOCAL_AI_ORIGIN_RULE_ID;
+          });
+          finish();
+        });
+      });
+    } catch (e) { resolve(out); }
+    function finish() {
+      out.ready = out.staticRule || out.dynamicRule;
+      out.needReload = !out.staticRule;
+      localOriginRuleState = out;
+      if (out.ready) localOriginRuleReady = true;
+      resolve(out);
+    }
+  });
+}
 
 function ensureLocalAiOriginRule() {
   if (localOriginRuleReady) return Promise.resolve(true);
@@ -285,10 +319,14 @@ function ensureLocalAiOriginRule() {
     }, function() {
       if (chrome.runtime.lastError) {
         console.warn('[AIFF] local model origin rule failed:', chrome.runtime.lastError.message);
-      } else {
-        localOriginRuleReady = true;
+        resolve(false);
+        return;
       }
-      resolve(!chrome.runtime.lastError);
+      // 兜底规则已注册，但静态规则集要不要重载才能生效要单独确认，供设置页提示
+      readLocalOriginRuleState().then(function(state) {
+        localOriginRuleReady = state.ready;
+        resolve(state.ready);
+      });
     });
   });
 }
@@ -486,7 +524,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message.type === 'ensureLocalOrigin') {
     // 选项页的"检测/测试连接"直接发 fetch，先确保去 Origin 的规则已生效，否则 Ollama 会回 403 空响应
-    ensureLocalAiOriginRule().then(ok => sendResponse({ ok: !!ok })).catch(err => sendResponse({ ok: false, error: err.message }));
+    ensureLocalAiOriginRule()
+      .then(() => readLocalOriginRuleState())
+      .then(state => sendResponse({
+        ok: !!state.ready,
+        staticRule: !!state.staticRule,
+        dynamicRule: !!state.dynamicRule,
+        needReload: !!state.needReload,
+        rulesets: state.rulesets || [],
+      }))
+      .catch(err => sendResponse({ ok: false, needReload: true, error: err.message }));
     return true;
   }
   if (message.type === 'getStatus') {
@@ -1025,7 +1072,10 @@ async function fetchCompatibleChatCompletion(endpoint, apiKey, model, messages, 
     var body = await resp.text();
     if (resp.status === 403 && isLocal && !String(body || '').trim()) {
       // Ollama 的 Origin 白名单拒绝在这种情况返回空 403
-      errors.push('HTTP 403 (Origin 未放行，本地模型拒绝了扩展请求，可设置 OLLAMA_ORIGINS=chrome-extension://* 或 * 后重启服务)');
+      var originState = await readLocalOriginRuleState().catch(function() { return null; });
+      errors.push(originState && originState.needReload
+        ? '本地模型拒绝了扩展请求（HTTP 403 空响应）：随包的放行规则还没生效。请打开 chrome://extensions，点本扩展的「重新加载」（只需一次）后重试'
+        : '本地模型拒绝了扩展请求（HTTP 403 空响应）：放行规则未生效，请重新加载扩展，或设置 OLLAMA_ORIGINS=* 后重启 ollama');
     } else {
       errors.push('HTTP ' + resp.status + ' (' + variant.name + '): ' + compactErrorBody(body));
     }
