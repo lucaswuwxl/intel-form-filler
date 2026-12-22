@@ -55,6 +55,11 @@ function mockResult(userMessage) {
   const result = {};
   fields.forEach(f => {
     let v = VALUE_BY_LABEL[f.label];
+    // 邮箱故意返回 3 条候选：截图里展示 v1.5.8 的「多候选项下拉」
+    if (f.label.indexOf('邮箱') >= 0) {
+      result[String(f.idx)] = ['xiang.li@example.com', 'xiang.li.work@example.com', 'li.xiang@studio.design'];
+      return;
+    }
     if (v === undefined) {
       if (f.type === 'password') v = 'Xiang@1994!Design';
       else if (f.type === 'url') v = 'https://xiangli.example.com';
@@ -251,8 +256,17 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await page.evaluate(() => { const s = window.scrollTo(0, 0); });
 
     // Screenshot 1: form detection + glow + AI button
-    await page.hover('#mainForm');
-    await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
+    // screenshot 1: form detection + glow + AI button
+    // content script 注入晚于首次 hover 时按钮不会出现，所以来回晃几次直到按钮出来
+    let btnReady = false;
+    const btnDeadline = Date.now() + 12000;
+    while (!btnReady && Date.now() < btnDeadline) {
+      await page.mouse.move(10, 10);
+      await page.hover('#mainForm').catch(() => {});
+      btnReady = !!(await page.$('.aff-btn.aff-visible'));
+      if (!btnReady) await wait(400);
+    }
+    if (!btnReady) await page.waitForSelector('.aff-btn.aff-visible', { timeout: 8000 });
     await wait(220);
     await page.screenshot({ path: OUT.s1 });
     ok('screenshot 1 form detection saved', fs.existsSync(OUT.s1));
@@ -278,6 +292,17 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       return { ai, pf, items };
     });
     ok('preview badges present', badges.ai >= 2 && badges.pf >= 4, JSON.stringify(badges));
+    const candidateUi = await page.evaluate(() => {
+      const sels = Array.from(document.querySelectorAll('.aff-preview-select'));
+      return {
+        selects: sels.length,
+        options: sels.length ? Array.from(sels[0].options).map(o => o.value) : [],
+        selected: sels.length ? sels[0].value : '',
+      };
+    });
+    ok('preview shows multi-candidate dropdown for email',
+      candidateUi.selects === 1 && candidateUi.options.length === 3 && candidateUi.selected === 'xiang.li@example.com',
+      JSON.stringify(candidateUi));
     await page.screenshot({ path: OUT.s2 });
     ok('screenshot 2 preview saved', fs.existsSync(OUT.s2));
 
