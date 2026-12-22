@@ -1345,11 +1345,13 @@ function triggerGlow(form, controlsOverride) {
       anchor = lastFocusedInput;
     }
     if (anchor && anchor.isConnected) {
-      if (looksLikeSearchBox(anchor)) {
-        return { kind: 'single', anchor: anchor, confidence: 'high', reason: 'search' };
-      }
+      // 搜索框也是输入框：光标点进去就是明确要填它，只填这一格，不往旁边聚簇。
+      // 聚簇阶段才把它排除，避免页面顶部搜索栏被合并进下面的业务表单。
+      if (looksLikeSearchBox(anchor)) return { kind: 'single', anchor: anchor, confidence: 'high' };
       var cluster = fieldClusterFor(anchor);
-      if (cluster) return { kind: 'cluster', anchor: anchor, cluster: cluster, confidence: 'high' };
+      if (cluster && cluster.controls && cluster.controls.length >= 2) {
+        return { kind: 'cluster', anchor: anchor, cluster: cluster, confidence: 'high' };
+      }
       return { kind: 'single', anchor: anchor, confidence: 'high' };
     }
     // 鼠标正停在这张表上（界面已经给它加了彩色边框和 AI 按钮）：用户指着它按快捷键，
@@ -1359,7 +1361,10 @@ function triggerGlow(form, controlsOverride) {
       var hoveredControls = getVisibleControls(activeForm).filter(function(el) {
         return unfillableControlReason(el) === '';
       });
-      if (hoveredControls.length >= 1 && !looksLikeSearchBox(hoveredControls[0])) {
+      if (hoveredControls.length === 1) {
+        return { kind: 'single', anchor: hoveredControls[0], confidence: 'hover' };
+      }
+      if (hoveredControls.length >= 1) {
         var hoverCluster = fieldClusterFor(hoveredControls[0]);
         return {
           kind: 'cluster',
@@ -1400,10 +1405,6 @@ function triggerGlow(form, controlsOverride) {
       showToast(blockedControlMessage(target.reason), true);
       return;
     }
-    if (target.reason === 'search') {
-      showToast('这里是搜索框，不是要填的表单；先点进目标输入框再按快捷键', true);
-      return;
-    }
     if (target.kind === 'cluster') {
       form = target.cluster.container;
       controls = target.cluster.controls;
@@ -1418,9 +1419,7 @@ function triggerGlow(form, controlsOverride) {
     var surveyMode = looksLikeSurvey(form);
     var fields = surveyMode ? extractSurveyFields(form) : extractFields(form, controls);
     if (!fields || !fields.length) {
-      showToast(target.reason === 'search'
-        ? '这里是搜索框，不是要填的表单；先点进目标输入框再按快捷键'
-        : '未检测到可填充的表单字段', true);
+      showToast('未检测到可填充的表单字段', true);
       return;
     }
     if (target.confidence === 'medium') showToast('已定位到：' + describeFields(fields));
@@ -3183,10 +3182,7 @@ function showToast(msg, isError, action) {
       if (!target) {
         // 快捷键只负责填表：没有任何可填字段时给一句可执行提示，绝不弹随处问。
         // 随处问的唯一触发条件是"页面上真的选中了文字"（或右键菜单显式进入）。
-        var searchOnly = document.querySelector('input[type="search"], input[name="q"], input[placeholder*="搜索"]');
-        showToast(searchOnly
-          ? '这里是搜索框，不是要填的表单；先点进目标输入框再按快捷键'
-          : '没找到可填写的表单：先点进要填的输入框再按快捷键；想让我回答或分析内容，先选中网页文字再按快捷键', true);
+        showToast('没找到可填写的表单：把光标点进要填的输入框（搜索框也可以），或把鼠标停到那张表上再按快捷键；想让我回答或分析内容，先选中网页文字再按快捷键', true);
         sendResponse({ ok: true, mode: 'no-target' });
         return;
       }

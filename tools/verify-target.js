@@ -270,21 +270,27 @@ function twoFormsPage() {
       ok('picker closes after picking', pickerGone);
     }
 
-    // --- 3. 光标在搜索框：不把它当成表单 ---
+    // --- 3. 光标在搜索框：搜索框也是输入框，只填这一格，不往旁边聚簇 ---
     await gotoMulti();
     await page.locator('#site-search').focus();
     lastRequestFields = null;
     await dispatchShortcut();
-    await wait(700);
+    await page.waitForFunction(() => document.querySelector('#site-search').value.indexOf('filled-') === 0, null, { timeout: 10000 }).catch(() => {});
     const searchCase = await page.evaluate(() => {
       const t = document.querySelector('.aff-toast');
-      const inputs = Array.from(document.querySelectorAll('input')).map(i => i.value);
-      return { toast: t ? t.textContent : '', inputs };
+      return {
+        toast: t ? t.textContent : '',
+        search: document.querySelector('#site-search').value,
+        others: ['#a-name', '#a-email', '#b-company'].map(s => document.querySelector(s).value),
+      };
     });
-    ok('search box is not treated as a fillable form',
-      /搜索框/.test(searchCase.toast) && (lastRequestFields || []).length === 0 &&
-      searchCase.inputs.every(v => v.indexOf('filled-') !== 0),
-      JSON.stringify({ toast: searchCase.toast, sent: (lastRequestFields || []).length }));
+    const searchNames = (lastRequestFields || []).map(f => f.name);
+    ok('caret in a search box fills that single field only',
+      searchCase.search.indexOf('filled-') === 0 &&
+      searchNames.length === 1 && searchNames[0] === 'q' &&
+      searchCase.others.every(v => v.indexOf('filled-') !== 0) &&
+      !/搜索框/.test(searchCase.toast),
+      JSON.stringify({ searchCase, searchNames }));
 
     // --- 4. 光标在密码框（登录页）：填同表单的普通字段，不弹随处问 ---
     await page.goto(base + '/login');

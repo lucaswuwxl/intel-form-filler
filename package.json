@@ -1,6 +1,6 @@
 {
   "name": "ai-form-filler-extension",
-  "version": "1.5.5",
+  "version": "1.5.6",
   "private": true,
   "scripts": {
     "check": "node --check background.js && node --check content.js && node --check options/options.js && node --check popup/popup.js",
