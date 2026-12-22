@@ -527,6 +527,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     resolveAiConfig().then(status => sendResponse({ status })).catch(err => sendResponse({ error: err.message }));
     return true;
   }
+  if (message.type === 'warmLocalModel') {
+    // 立即回掉，预热在后台继续跑（fetch 会让 Service Worker 保持存活）
+    warmUpLocalModel().catch(function() {});
+    sendResponse({ ok: true });
+    return;
+  }
   if (message.type === 'ensureLocalOrigin') {
     // 选项页的"检测/测试连接"直接发 fetch，先确保去 Origin 的规则已生效，否则 Ollama 会回 403 空响应
     ensureLocalAiOriginRule()
@@ -1289,6 +1295,47 @@ function chatEndpointFor(msg) {
     raw = String((PROVIDER_DEFAULTS[msg.apiProvider] || {}).url || '').trim();
   }
   return normalizeChatCompletionsEndpoint(raw);
+}
+
+// 本地模型第一次调用要把模型加载进显存（实测冷启动 3.6s，常驻后 0.55s）。
+// 页面出现表单/按钮时先发一个空 prompt 的预热请求，让用户按快捷键时模型已经在内存里。
+const LOCAL_WARM_COOLDOWN_MS = 8 * 60 * 1000;
+let localWarmKey = '';
+let localWarmAt = 0;
+
+async function warmUpLocalModel() {
+  try {
+    const status = await resolveAiConfig();
+    if (!status || !status.ready || !status.isLocal || !status.model) return { ok: false, reason: 'not_local' };
+    const endpoint = normalizeChatCompletionsEndpoint(status.endpoint);
+    let origin = '';
+    try { origin = new URL(endpoint).origin; } catch (e) { return { ok: false, reason: 'bad_url' }; }
+    if (!isLocalAiEndpoint(endpoint)) return { ok: false, reason: 'not_local_host' };
+    // 只有 Ollama 支持"空 prompt + keep_alive"式预热，其它本地服务不猜接口
+    if (!/:11434(?:\/|$)/.test(endpoint) && !/:11434$/.test(origin)) return { ok: false, reason: 'unsupported' };
+    const key = origin + '|' + status.model;
+    if (key === localWarmKey && Date.now() - localWarmAt < LOCAL_WARM_COOLDOWN_MS) return { ok: true, cached: true };
+    localWarmKey = key;
+    localWarmAt = Date.now();
+    await ensureLocalAiOriginRule();
+    const ctrl = new AbortController();
+    const timer = setTimeout(function() { ctrl.abort(); }, 90000);
+    try {
+      await fetch(origin + '/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: status.model, prompt: '', keep_alive: '30m', stream: false }),
+        signal: ctrl.signal,
+      });
+    } catch (e) {
+      // 预热失败不影响正常填充：真实请求会自己重试
+    } finally {
+      clearTimeout(timer);
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, reason: 'error' };
+  }
 }
 
 async function handleAskSelectionAI(msg) {

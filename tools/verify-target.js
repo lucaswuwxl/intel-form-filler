@@ -76,6 +76,25 @@ function plainPage() {
 </body></html>`;
 }
 
+function twoFormsPage() {
+  return `<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:16px;font:13px sans-serif">
+  <div style="margin-bottom:220px">
+    <h3 style="font-size:13px">表单 A</h3>
+    <form id="formA">
+      <div><label for="a1">姓名</label><input id="a1" name="a1" style="width:260px;height:32px"></div>
+      <div><label for="a2">邮箱</label><input id="a2" name="a2" style="width:260px;height:32px"></div>
+    </form>
+  </div>
+  <div id="fb">
+    <h3 style="font-size:13px">表单 B</h3>
+    <form id="formB">
+      <div><label for="b1">公司</label><input id="b1" name="b1" style="width:260px;height:32px"></div>
+      <div><label for="b2">职位</label><input id="b2" name="b2" style="width:260px;height:32px"></div>
+    </form>
+  </div>
+</body></html>`;
+}
 (async () => {
   let lastRequestFields = null;
   let requestCount = 0;
@@ -115,6 +134,7 @@ function plainPage() {
     if (u.pathname === '/login') return res.end(loginPage());
     if (u.pathname === '/blocked') return res.end(blockedPage());
     if (u.pathname === '/plain') return res.end(plainPage());
+    if (u.pathname === '/twoforms') return res.end(twoFormsPage());
     res.end(multiPage());
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -383,6 +403,30 @@ function plainPage() {
     }));
     ok('selected page text still opens ask-anywhere',
       selectionCase.ask === true, JSON.stringify(selectionCase));
+
+    // --- 9. 鼠标停在某张表上（界面已高亮它）：按快捷键就填这张，不是页面第一张 ---
+    await page.goto(base + '/twoforms');
+    await page.waitForSelector('#formB');
+    await wait(200);
+    await page.locator('#formB').hover();
+    await wait(400);
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await page.waitForFunction(() => document.querySelector('#b1').value.indexOf('filled-') === 0, null, { timeout: 10000 }).catch(() => {});
+    const hoverCase = await page.evaluate(() => ({
+      b1: document.querySelector('#b1').value,
+      b2: document.querySelector('#b2').value,
+      a1: document.querySelector('#a1').value,
+      ask: !!document.querySelector('.aff-ask-overlay'),
+      picker: !!document.querySelector('.aff-form-picker'),
+    }));
+    const hoverNames = (lastRequestFields || []).map(f => f.name);
+    ok('shortcut fills the form the pointer is highlighting',
+      hoverCase.b1 === 'filled-b1' &&
+        !hoverCase.ask && !hoverCase.picker &&
+        hoverCase.a1.indexOf('filled-') !== 0 &&
+        hoverNames.indexOf('b1') >= 0,
+      JSON.stringify({ hoverCase, hoverNames }));
 
     const failed = results.filter(r => !r.ok);
     console.log('\n' + (results.length - failed.length) + '/' + results.length + ' checks passed');

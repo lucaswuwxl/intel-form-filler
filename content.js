@@ -24,6 +24,7 @@
   let lastFocusedInput = null;
   let lastFocusAt = 0;
   let lastPointer = { x: 0, y: 0, at: 0 };
+  let lastWarmAskAt = 0;
   let lastFillSnapshot = null;
   let formPickerEl = null;
   let formPickerIndex = 0;
@@ -1065,6 +1066,13 @@ function triggerGlow(form, controlsOverride) {
     activeForm = form;
     triggerGlow(form);
     currentBtn.classList.add('aff-visible');
+    // 本地模型冷启动要好几秒：鼠标刚停到表单上就把模型预热起来，等按快捷键时已经在内存里
+    if (!lastWarmAskAt || Date.now() - lastWarmAskAt > 60000) {
+      lastWarmAskAt = Date.now();
+      try {
+        chrome.runtime.sendMessage({ type: 'warmLocalModel' }, function() { void chrome.runtime.lastError; });
+      } catch (e) {}
+    }
   }
 
   function hideButton() {
@@ -1343,6 +1351,23 @@ function triggerGlow(form, controlsOverride) {
       var cluster = fieldClusterFor(anchor);
       if (cluster) return { kind: 'cluster', anchor: anchor, cluster: cluster, confidence: 'high' };
       return { kind: 'single', anchor: anchor, confidence: 'high' };
+    }
+    // 鼠标正停在这张表上（界面已经给它加了彩色边框和 AI 按钮）：用户指着它按快捷键，
+    // 就是在说"填这张"。光标锚点优先，其次才是鼠标停留位置，然后才退到"页面唯一表单"。
+    if (activeForm && activeForm.isConnected) {
+      // 密码/验证码/只读等不可填控件不能算"要填的目标"，否则会白发一次模型请求
+      var hoveredControls = getVisibleControls(activeForm).filter(function(el) {
+        return unfillableControlReason(el) === '';
+      });
+      if (hoveredControls.length >= 1 && !looksLikeSearchBox(hoveredControls[0])) {
+        var hoverCluster = fieldClusterFor(hoveredControls[0]);
+        return {
+          kind: 'cluster',
+          anchor: hoveredControls[0],
+          cluster: hoverCluster || { container: activeForm, controls: hoveredControls },
+          confidence: 'hover',
+        };
+      }
     }
     var containers = collectVisibleFieldClusters();
     if (containers.length === 1) {
