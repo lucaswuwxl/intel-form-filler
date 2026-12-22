@@ -1248,40 +1248,28 @@ function parseSurveyQuestions(userMessage) {
     await page.click('#aff-cancel');
     await wait(200);
 
-    // 没有表单、也没有选中文字时：不该再提示“未检测到表单”，而是直接进入随处问输入态
+    // 没有表单、也没有选中文字时：快捷键只给提示，不能落到随处问（随处问只认"真的选中了文字"）
     await page.goto('http://127.0.0.1:' + port + '/ask');
     await page.waitForSelector('#askText', { timeout: 5000 });
     await page.evaluate(() => {
       window.getSelection().removeAllRanges();
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     });
-    const composerTrigger = await serviceWorker.evaluate(() => new Promise((resolve) => {
+    const noTargetTrigger = await serviceWorker.evaluate(() => new Promise((resolve) => {
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
         chrome.tabs.sendMessage(tabs[0].id, { type: 'triggerFill', source: 'shortcut' }, (resp) => resolve(resp || null));
       });
     }));
-    await page.waitForSelector('.aff-ask-question', { timeout: 5000 });
-    const composerState = await page.evaluate(() => ({
-      placeholder: document.querySelector('.aff-ask-question') ? document.querySelector('.aff-ask-question').placeholder : '',
-      actionLabel: document.querySelector('#aff-reanswer') ? document.querySelector('#aff-reanswer').textContent : '',
-      hint: document.querySelector('.aff-ask-answer') ? document.querySelector('.aff-ask-answer').textContent : '',
+    await wait(700);
+    const noTargetState = await page.evaluate(() => ({
+      ask: !!document.querySelector('.aff-ask-overlay'),
       toasts: Array.from(document.querySelectorAll('.aff-toast')).map((t) => t.textContent),
-      focused: document.activeElement === document.querySelector('.aff-ask-question'),
     }));
-    ok('page without form opens ask composer instead of a form error',
-      composerTrigger && composerTrigger.mode === 'ask' &&
-        composerState.placeholder.indexOf('输入要问的问题') === 0 &&
-        composerState.actionLabel === '提问' &&
-        !composerState.toasts.some((t) => t.indexOf('未检测到表单') >= 0),
-      JSON.stringify({ trigger: composerTrigger, ...composerState }));
-    await page.fill('.aff-ask-question', 'Why does input validation matter?');
-    await page.click('#aff-reanswer');
-    await page.waitForFunction(() => {
-      const a = document.querySelector('.aff-ask-answer');
-      return a && a.textContent.indexOf('prevents bad data') >= 0;
-    }, { timeout: 10000 });
-    ok('ask composer answers a typed question', true);
-    await page.click('#aff-cancel');
+    ok('page without form and without selection explains instead of opening ask composer',
+      noTargetTrigger && noTargetTrigger.mode === 'no-target' &&
+        noTargetState.ask === false &&
+        noTargetState.toasts.some((t) => t.indexOf('没找到可填写的表单') >= 0),
+      JSON.stringify({ trigger: noTargetTrigger, ...noTargetState }));
     await wait(200);
 
     // 选中文字在 iframe 里：后台把文字交给顶层页面展示，不能误报“未检测到表单”

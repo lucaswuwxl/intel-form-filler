@@ -404,8 +404,13 @@ async function findFrameWithSelection(tabId) {
       target: { tabId, allFrames: true },
       func: () => {
         try {
+          // 只有"页面上真的选了一段文字"才算随处问：焦点在 INPUT/TEXTAREA 时，
+          // 浏览器会把输入框内的选区同步到 window.getSelection()，那属于编辑选区，不是选中内容。
+          const el = document.activeElement;
+          if (el && el.tagName && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return '';
           const sel = window.getSelection ? window.getSelection() : null;
-          const text = sel ? String(sel.toString() || '').replace(/\s+/g, ' ').trim() : '';
+          if (!sel || (typeof sel.isCollapsed === 'boolean' && sel.isCollapsed)) return '';
+          const text = String(sel.toString() || '').replace(/\s+/g, ' ').trim();
           return text ? text.slice(0, 6000) : '';
         } catch (e) {
           return '';

@@ -67,6 +67,15 @@ function blockedPage() {
 </body></html>`;
 }
 
+function plainPage() {
+  return `<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:16px;font:14px/1.7 sans-serif">
+  <h2>一篇没有输入框的页面</h2>
+  <p id="p1">这段话用来验证"选中文字"仍然是随处问的入口。</p>
+  <p id="p2">这里没有任何 input、textarea 或可填控件。</p>
+</body></html>`;
+}
+
 (async () => {
   let lastRequestFields = null;
   let requestCount = 0;
@@ -105,6 +114,7 @@ function blockedPage() {
     if (u.pathname === '/frame-form') return res.end(framePage());
     if (u.pathname === '/login') return res.end(loginPage());
     if (u.pathname === '/blocked') return res.end(blockedPage());
+    if (u.pathname === '/plain') return res.end(plainPage());
     res.end(multiPage());
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -331,6 +341,48 @@ function blockedPage() {
       return Array.from(document.querySelectorAll('.wrap input')).every(i => i.value.indexOf('filled-') !== 0);
     });
     ok('iframe fill leaves top page untouched', topUntouched);
+
+    // --- 8. 页面上什么都没有选中、也没有可填字段：只给提示，不开随处问 ---
+    await page.goto(base + '/plain');
+    await page.waitForSelector('#p1', { timeout: 5000 });
+    await page.evaluate(() => {
+      const sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
+      document.body.focus();
+    });
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await wait(700);
+    const noTargetCase = await page.evaluate(() => {
+      const t = document.querySelector('.aff-toast');
+      return {
+        toast: t ? t.textContent : '',
+        ask: !!document.querySelector('.aff-ask-overlay'),
+      };
+    });
+    ok('shortcut on a page with nothing selected and no fields only explains, never opens ask-anywhere',
+      !noTargetCase.ask && /没找到可填写的表单/.test(noTargetCase.toast) && (lastRequestFields || []).length === 0,
+      JSON.stringify(noTargetCase));
+
+    // --- 9. 真的选中了文字：快捷键仍然进入随处问（这条入口不能被上面的改动误杀）---
+    await page.evaluate(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.getElementById('p1'));
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    });
+    await dispatchShortcut();
+    await page.waitForSelector('.aff-ask-overlay', { timeout: 5000 }).catch(() => {});
+    const selectionCase = await page.evaluate(() => ({
+      ask: !!document.querySelector('.aff-ask-overlay'),
+      question: (function() {
+        const el = document.querySelector('.aff-ask-question, .aff-ask-overlay textarea, .aff-ask-overlay input');
+        return el ? String(el.value || el.textContent || '').slice(0, 40) : '';
+      })(),
+    }));
+    ok('selected page text still opens ask-anywhere',
+      selectionCase.ask === true, JSON.stringify(selectionCase));
 
     const failed = results.filter(r => !r.ok);
     console.log('\n' + (results.length - failed.length) + '/' + results.length + ' checks passed');

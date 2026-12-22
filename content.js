@@ -3156,9 +3156,13 @@ function showToast(msg, isError, action) {
       // 目标由光标决定，不再用"页面上第一个 form"兜底
       var target = resolveFillTarget();
       if (!target) {
-        // 没有表单不是错误：随处问本来就是“任意页面都能用”，直接开输入态让用户提问
-        showAskPreview('', '', { composer: true }).catch(function() {});
-        sendResponse({ ok: true, mode: 'ask' });
+        // 快捷键只负责填表：没有任何可填字段时给一句可执行提示，绝不弹随处问。
+        // 随处问的唯一触发条件是"页面上真的选中了文字"（或右键菜单显式进入）。
+        var searchOnly = document.querySelector('input[type="search"], input[name="q"], input[placeholder*="搜索"]');
+        showToast(searchOnly
+          ? '这里是搜索框，不是要填的表单；先点进目标输入框再按快捷键'
+          : '没找到可填写的表单：先点进要填的输入框再按快捷键；想让我回答或分析内容，先选中网页文字再按快捷键', true);
+        sendResponse({ ok: true, mode: 'no-target' });
         return;
       }
       if (target.kind === 'blocked') {
