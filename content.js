@@ -408,6 +408,76 @@
     return result;
   }
 
+  // 一个字段可能同时命中多条档案（比如 email + 备用邮箱）：把它们都收起来，
+  // 预览里给用户下拉挑一个；没有预览时用打分最高的那条。
+  function buildLocalProfileCandidates(fields, profile) {
+    var out = {};
+    var entries = Object.keys(profile || {}).filter(function(key) {
+      if (isSensitiveProfileKey(key) || isPasswordProfileKey(key)) return false;
+      var value = profile[key];
+      return value !== undefined && value !== null && String(value).trim() !== '';
+    }).map(function(key) {
+      return { key: key, value: String(profile[key]).trim() };
+    });
+    if (!entries.length) return out;
+    (fields || []).forEach(function(field, idx) {
+      if (!field) return;
+      if (isSensitiveFieldDescriptor(field) || isPasswordFieldDescriptor(field)) return;
+      var hint = localFieldHintText(field);
+      if (!hint) return;
+      var scored = [];
+      entries.forEach(function(entry) {
+        var baseScore = scoreProfileFieldMatch(hint, entry.key);
+        if (baseScore < 65) return;
+        var score = baseScore + profileFieldTypeBonus(field, entry.key);
+        if (score < 65) return;
+        if (isChoiceLikeField(field)) {
+          var optionNorm = normalizeFieldKey(fieldChoiceOptionsText(field));
+          if (!optionNorm || optionNorm.indexOf(normalizeFieldKey(entry.value)) === -1) return;
+        }
+        scored.push({ score: score, value: entry.value });
+      });
+      if (!scored.length) return;
+      scored.sort(function(a, b) { return b.score - a.score; });
+      var values = [];
+      scored.forEach(function(s) {
+        if (!s.value || values.indexOf(s.value) !== -1) return;
+        values.push(s.value);
+      });
+      if (values.length > 1) out[String(idx)] = values.slice(0, 6);
+    });
+    return out;
+  }
+
+  function mergeCandidateMaps(base, extra) {
+    var out = {};
+    var maps = [base || {}, extra || {}];
+    maps.forEach(function(map) {
+      Object.keys(map).forEach(function(k) {
+        var list = out[k] || [];
+        (map[k] || []).forEach(function(v) {
+          if (v && list.indexOf(v) === -1) list.push(v);
+        });
+        out[k] = list;
+      });
+    });
+    return out;
+  }
+
+  function candidatesForResult(candidates, result) {
+    var merged = {};
+    Object.keys(result || {}).forEach(function(k) {
+      var list = (candidates && candidates[k] ? candidates[k].slice() : []);
+      var current = String(result[k] == null ? '' : result[k]);
+      var at = list.indexOf(current);
+      if (at === 0) { merged[k] = list; return; }
+      if (at > 0) list.splice(at, 1);
+      if (current) list.unshift(current);
+      if (list.length > 1) merged[k] = list;
+    });
+    return merged;
+  }
+
   function friendlyModelError(message) {
     var msg = String(message || '');
     if (/model_missing/.test(msg)) return '还没有选择模型';
@@ -439,7 +509,10 @@
     if (!count) return false;
     const notice = (reason ? reason + '，' : '') + '已改用本地档案匹配（不联网），共 ' + count + ' 项，请核对后再确认填充';
     if (previewMode) {
-      await showPreview(fields, result, form, btn, profile, surveyMode, { notice: notice });
+      await showPreview(fields, result, form, btn, profile, surveyMode, {
+        notice: notice,
+        candidates: candidatesForResult(buildLocalProfileCandidates(fields, profile), result),
+      });
       return true;
     }
     applyFill(fields, result, form, controlsOverride);
@@ -2023,6 +2096,16 @@ function triggerGlow(form, controlsOverride) {
         }
       }
       const result = normalizeResultKeys(fields, rawResult);
+      // 模型偶尔会给出一组备选（数组）：第一个当默认填入值，其余留给预览下拉
+      const aiCandidates = {};
+      Object.keys(result).forEach(function(k) {
+        var v = result[k];
+        if (!Array.isArray(v)) return;
+        var list = v.map(function(x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
+        result[k] = list[0] || '';
+        if (list.length > 1) aiCandidates[k] = list;
+        if (!result[k]) delete result[k];
+      });
       filterPasswordResults(fields, result, profile);
       mergePasswordProfileResults(fields, result, profile);
       filterSensitiveResults(fields, result, profile);
@@ -2045,7 +2128,10 @@ function triggerGlow(form, controlsOverride) {
       if (previewMode) {
         hideFillLoading(fillLoading);
         fillLoading = null;
-        await showPreview(fields, result, form, btn, profile, surveyMode, { target: '目标表单：' + describeFields(fields) });
+        await showPreview(fields, result, form, btn, profile, surveyMode, {
+          target: '目标表单：' + describeFields(fields),
+          candidates: surveyMode ? {} : candidatesForResult(mergeCandidateMaps(buildLocalProfileCandidates(fields, profile), aiCandidates), result),
+        });
       } else {
         applyFill(fields, result, form, controlsOverride);
         if (!surveyMode) autoLearnFromAI(result, profile, fields);
@@ -2764,12 +2850,27 @@ function triggerGlow(form, controlsOverride) {
         var displayVal = isSensitivePreview ? '********' : val;
         var valueClass = 'aff-preview-value' + (isSensitivePreview ? ' aff-sensitive-value' : '');
         var valueAttr = isSensitivePreview ? ' data-idx="' + escapeHtml(idxStr) + '" data-hidden="true"' : '';
-        var copyButton = isSensitivePreview ? '' : '<button class="aff-copy-btn" data-val="' + escapeHtml(val) + '" title="复制">&#9112;</button>';
+        // 一个字段命中多条候选（档案里有多条同类信息，或模型推荐的备选）→ 下拉让用户挑
+        var candidates = opts && opts.candidates && opts.candidates[idxStr];
+        var useSelect = !isSensitivePreview && candidates && candidates.length > 1;
+        var valueHtml;
+        if (useSelect) {
+          var optionsHtml = '';
+          for (var ci = 0; ci < candidates.length; ci++) {
+            var candVal = String(candidates[ci]);
+            var selected = candVal === String(val) ? ' selected' : '';
+            optionsHtml += '<option value="' + escapeHtml(candVal) + '"' + selected + '>' + escapeHtml(candVal) + '</option>';
+          }
+          valueHtml = '<select class="aff-preview-select" data-idx="' + escapeHtml(idxStr) + '">' + optionsHtml + '</select>';
+        } else {
+          valueHtml = '<span class="' + valueClass + '"' + valueAttr + '>' + escapeHtml(displayVal) + '</span>';
+        }
+        var copyButton = (isSensitivePreview || useSelect) ? '' : '<button class="aff-copy-btn" data-val="' + escapeHtml(val) + '" title="复制">&#9112;</button>';
         var revealButton = isSensitivePreview ? '<button class="aff-reveal-btn" data-idx="' + escapeHtml(idxStr) + '" aria-pressed="false" title="' + (isPasswordPreview ? '显示密码明文' : '显示敏感字段明文') + '">显示</button>' : '';
         itemsHtml += '<div class="aff-preview-item">' +
           '<input type="checkbox" class="aff-preview-check" data-idx="' + idxStr + '" checked>' +
           '<span class="aff-preview-label"' + labelTitle + '>' + escapeHtml(label) + '</span>' +
-          '<span class="' + valueClass + '"' + valueAttr + '>' + escapeHtml(displayVal) + '</span>' +
+          valueHtml +
           (isFromProfile(val) ? ' <span class="aff-badge aff-badge-profile">档案</span>' : ' <span class="aff-badge aff-badge-ai">AI推荐</span>') +
           revealButton +
           copyButton +
@@ -2849,11 +2950,16 @@ function triggerGlow(form, controlsOverride) {
         clearActivePreviewCleanup(cleanupActiveFillPreview);
         overlay.remove();
         var filtered = {};
+        var picked = {};
+        overlay.querySelectorAll('.aff-preview-select').forEach(function(sel) {
+          picked[sel.getAttribute('data-idx')] = sel.value;
+        });
         var checks = overlay.querySelectorAll('.aff-preview-check');
         checks.forEach(function(cb) {
           if (cb.checked) {
             var k = cb.getAttribute('data-idx');
-            if (result[k]) filtered[k] = result[k];
+            var chosen = Object.prototype.hasOwnProperty.call(picked, k) ? picked[k] : result[k];
+            if (chosen) filtered[k] = chosen;
           }
         });
         applyFill(fields, filtered, form);

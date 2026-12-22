@@ -645,6 +645,29 @@ function parseSurveyQuestions(userMessage) {
       });
       return;
     }
+    if (u.pathname === '/localmockmulti/v1/chat/completions') {
+      let body = '';
+      req.on('data', c => body += c);
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(body);
+          const userMsg = (parsed.messages || []).map(m => m.content || '').join('\n');
+          const result = {};
+          parseFields(userMsg).forEach(f => {
+            if (f.label.indexOf('Email') >= 0) result[String(f.idx)] = ['multi-one@example.com', 'multi-two@example.com'];
+            else if (f.label.indexOf('姓名') >= 0) result[String(f.idx)] = 'multi-name';
+            else if (f.label.indexOf('详细地址') >= 0) result[String(f.idx)] = 'multi street 1';
+            else result[String(f.idx)] = 'multi-value';
+          });
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ choices: [{ message: { content: '{{JSON}}' + JSON.stringify(result) + '{{/JSON}}' } }] }));
+        } catch (e) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: String(e) }));
+        }
+      });
+      return;
+    }
     if (u.pathname === '/compat/v1/chat/completions') {
       let body = '';
       req.on('data', c => body += c);
@@ -2910,18 +2933,81 @@ function parseSurveyQuestions(userMessage) {
     await page.click("#aff-cancel");
     await wait(200);
 
+    // storage.sync 受 MAX_WRITE_OPERATIONS_PER_MINUTE 限流：撞上就等一分钟再写，别让用例被限流带崩
+    const syncStorage = async (syncObj, localObj) => {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const err = await sw.evaluate(async (args) => new Promise((resolve) => {
+          chrome.storage.sync.set(args.sync, () => {
+            if (chrome.runtime.lastError) { resolve(chrome.runtime.lastError.message); return; }
+            chrome.storage.local.set(args.local || {}, () => resolve(chrome.runtime.lastError ? chrome.runtime.lastError.message : ""));
+          });
+        }), { sync: syncObj, local: localObj || {} });
+        if (!err) return;
+        if (!/MAX_WRITE_OPERATIONS|QUOTA_BYTES/.test(err)) throw new Error(err);
+        console.log("storage.sync throttled, waiting 60s: " + err);
+        await wait(60000);
+      }
+      throw new Error("storage.sync still throttled");
+    };
+
+    // 一个字段有多条候选值：预览里给下拉让用户挑；没开预览就默认填第一条
+    await syncStorage({
+      enabled: true, previewMode: true, aiRecommend: true, learningMode: false,
+      licenseActive: false, licenseKey: "",
+      apiProvider: "ollama", apiEndpoint: "http://127.0.0.1:" + port + "/localmockmulti/v1/chat/completions", apiModel: "local-test-model",
+    }, { profile: {}, apiKey: "" });
+    await page.goto("http://127.0.0.1:" + port + "/localpage");
+    await page.waitForSelector("#lname", { timeout: 5000 });
+    await page.locator("#lname").focus();
+    await page.waitForSelector(".aff-btn.aff-visible", { timeout: 8000 });
+    await page.click(".aff-btn");
+    await page.waitForSelector(".aff-preview-overlay", { timeout: 20000 });
+    const candidatePreview = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll(".aff-preview-item"));
+      const emailRow = rows.find((r) => ((r.querySelector(".aff-preview-label") || {}).textContent || "") === "Email address");
+      const nameRow = rows.find((r) => ((r.querySelector(".aff-preview-label") || {}).textContent || "") === "姓名");
+      const sel = emailRow ? emailRow.querySelector(".aff-preview-select") : null;
+      return {
+        options: sel ? Array.from(sel.options).map((o) => o.value) : [],
+        selected: sel ? sel.value : "",
+        emailHasPlainValue: !!(emailRow && emailRow.querySelector(".aff-preview-value")),
+        nameHasSelect: !!(nameRow && nameRow.querySelector(".aff-preview-select")),
+      };
+    });
+    ok("multi-candidate field renders a select listing all candidates and defaults to the first",
+      candidatePreview.options.length === 2 &&
+        candidatePreview.options[0] === "multi-one@example.com" &&
+        candidatePreview.selected === "multi-one@example.com" &&
+        candidatePreview.emailHasPlainValue === false &&
+        candidatePreview.nameHasSelect === false,
+      JSON.stringify(candidatePreview));
+    await page.selectOption(".aff-preview-select", "multi-two@example.com");
+    await page.click("#aff-confirm");
+    await wait(400);
+    const pickedCandidateValue = await page.$eval("#lemail", (el) => el.value);
+    ok("confirm fills the candidate the user picked in the dropdown",
+      pickedCandidateValue === "multi-two@example.com",
+      pickedCandidateValue);
+
+    await syncStorage({ previewMode: false });
+    await page.goto("http://127.0.0.1:" + port + "/localpage");
+    await page.waitForSelector("#lname", { timeout: 5000 });
+    await page.locator("#lname").focus();
+    await page.waitForSelector(".aff-btn.aff-visible", { timeout: 8000 });
+    await page.click(".aff-btn");
+    await page.waitForSelector(".aff-toast", { timeout: 20000 });
+    await wait(400);
+    const defaultCandidateValue = await page.$eval("#lemail", (el) => el.value);
+    ok("preview disabled fills the first candidate without asking",
+      defaultCandidateValue === "multi-one@example.com",
+      defaultCandidateValue);
+
     // 地址写成 Ollama 原生 /api/chat：必须被改写成 OpenAI 兼容路径，否则只会拿到 NDJSON 流
-    await sw.evaluate(async (args) => {
-      await new Promise((resolve) => {
-        chrome.storage.sync.set({
-          enabled: true, previewMode: true, aiRecommend: false, learningMode: false,
-          licenseActive: false, licenseKey: "",
-          apiProvider: "ollama", apiEndpoint: args.endpoint, apiModel: "local-test-model",
-        }, () => {
-          chrome.storage.local.set({ profile: args.profile, apiKey: "" }, resolve);
-        });
-      });
-    }, { endpoint: "http://127.0.0.1:" + port + "/localmock/api/chat", profile: localFillProfile });
+    await syncStorage({
+      enabled: true, previewMode: true, aiRecommend: false, learningMode: false,
+      licenseActive: false, licenseKey: "",
+      apiProvider: "ollama", apiEndpoint: "http://127.0.0.1:" + port + "/localmock/api/chat", apiModel: "local-test-model",
+    }, { profile: localFillProfile, apiKey: "" });
     await page.goto("http://127.0.0.1:" + port + "/localpage");
     await page.waitForSelector("#lname", { timeout: 5000 });
     await page.locator("#lname").focus();
