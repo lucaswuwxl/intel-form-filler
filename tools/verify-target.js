@@ -95,6 +95,24 @@ function twoFormsPage() {
   </div>
 </body></html>`;
 }
+// 没有 <form> 的 div 布局表单（SPA 常见）：两段互不相干的表单，
+// 用来验证"鼠标停在某个输入框上"这件事本身就该是快捷键的目标
+function divFormsPage() {
+  return `<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:16px;font:13px sans-serif">
+<div id="d1" class="card" style="padding:12px;border:1px solid #eee;margin-bottom:220px">
+  <h3 style="font-size:13px">收货信息</h3>
+  <div class="row"><label for="d1-name">姓名</label><input id="d1-name" name="d1-name" style="width:260px;height:32px"></div>
+  <div class="row"><label for="d1-email">邮箱</label><input id="d1-email" name="d1-email" style="width:260px;height:32px"></div>
+</div>
+<div id="d2" class="card" style="padding:12px;border:1px solid #eee">
+  <h3 style="font-size:13px">公司信息</h3>
+  <div class="row"><label for="d2-company">公司</label><input id="d2-company" name="d2-company" style="width:260px;height:32px"></div>
+  <div class="row"><label for="d2-position">职位</label><input id="d2-position" name="d2-position" style="width:260px;height:32px"></div>
+</div>
+</body></html>`;
+}
+
 (async () => {
   let lastRequestFields = null;
   let requestCount = 0;
@@ -135,6 +153,7 @@ function twoFormsPage() {
     if (u.pathname === '/blocked') return res.end(blockedPage());
     if (u.pathname === '/plain') return res.end(plainPage());
     if (u.pathname === '/twoforms') return res.end(twoFormsPage());
+    if (u.pathname === '/divforms') return res.end(divFormsPage());
     res.end(multiPage());
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -433,6 +452,147 @@ function twoFormsPage() {
         hoverCase.a1.indexOf('filled-') !== 0 &&
         hoverNames.indexOf('b1') >= 0,
       JSON.stringify({ hoverCase, hoverNames }));
+
+    // --- 10. div 布局表单（没有 <form>）：鼠标停在输入框上就该认这张表，不用先点进去 ---
+    await page.goto(base + '/divforms');
+    await page.waitForSelector('#d1-name', { timeout: 5000 });
+    await wait(300);
+    await page.locator('#d2-company').hover();
+    await wait(600);
+    const divHoverUi = await page.evaluate(() => ({
+      btn: !!document.querySelector('.aff-btn.aff-visible'),
+      glow: !!document.querySelector('#d2 .aff-glow'),
+    }));
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await page.waitForFunction(() => document.querySelector('#d2-company').value.indexOf('filled-') === 0, null, { timeout: 10000 }).catch(() => {});
+    const divHover = await page.evaluate(() => ({
+      d1Name: document.querySelector('#d1-name').value,
+      d2Company: document.querySelector('#d2-company').value,
+      d2Position: document.querySelector('#d2-position').value,
+      picker: !!document.querySelector('.aff-form-picker'),
+      toast: (document.querySelector('.aff-toast') || {}).textContent || '',
+    }));
+    ok('hovering an input in a div-based form shows the AI button on that form',
+      divHoverUi.btn && divHoverUi.glow, JSON.stringify(divHoverUi));
+    ok('hovering an input in a div-based form fills that form only (no picker, no "no form" toast)',
+      divHover.d2Company === 'filled-d2-company' && divHover.d2Position === 'filled-d2-position' &&
+        divHover.d1Name.indexOf('filled-') !== 0 && !divHover.picker && !/没找到可填写/.test(divHover.toast),
+      JSON.stringify(divHover));
+
+    // --- 11. iframe 里的输入框：鼠标停上去（没聚焦）也要把填充路由到那个框架 ---
+    await gotoMulti();
+    await page.frameLocator('#frm').locator('#f-email').hover();
+    await wait(600);
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await page.waitForFunction(() => {
+      const f = document.querySelector('#frm');
+      try {
+        const inner = f && f.contentDocument;
+        return !!(inner && inner.querySelector('#f-email').value.indexOf('filled-') === 0);
+      } catch (e) { return false; }
+    }, null, { timeout: 10000 }).catch(() => {});
+    const frameHover = await page.evaluate(() => {
+      const f = document.querySelector('#frm');
+      let inner = null;
+      try { inner = f && f.contentDocument; } catch (e) {}
+      return {
+        frameEmail: inner ? inner.querySelector('#f-email').value : '',
+        frameName: inner ? inner.querySelector('#f-name').value : '',
+        topUntouched: Array.from(document.querySelectorAll('.wrap input')).every(i => i.value.indexOf('filled-') !== 0),
+        picker: !!document.querySelector('.aff-form-picker'),
+        toast: (document.querySelector('.aff-toast') || {}).textContent || '',
+      };
+    });
+    const frameHoverNames = (lastRequestFields || []).map(f => f.name);
+    ok('hovering an input inside an iframe routes the fill to that frame',
+      frameHover.frameEmail === 'filled-f-email' && frameHover.topUntouched && !frameHover.picker &&
+        frameHoverNames.indexOf('f-email') >= 0 && !/没找到可填写/.test(frameHover.toast),
+      JSON.stringify({ frameHover, frameHoverNames }));
+
+    // --- 12. 预览弹窗必须盖在页面最外层：页面上有 z-index 最高层的浮层时也不能被压住 ---
+    await sw.evaluate(async () => {
+      await new Promise(r => chrome.storage.sync.set({ previewMode: true }, r));
+    });
+    await page.goto(base + '/twoforms');
+    await page.waitForSelector('#formA', { timeout: 5000 });
+    await page.locator('#b1').focus();
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 12000 }).catch(() => {});
+    await wait(200);
+    // 预览已经打开后，页面自己再弹一个 z-index 顶格的浮层（可点击，不是 pointer-events:none），
+    // 它必须压不住我们的预览：确认按钮仍然点得到
+    await page.evaluate(() => {
+      const cover = document.createElement('div');
+      cover.id = 'pageCover';
+      cover.style.cssText = 'position:fixed;left:25vw;top:35vh;width:50vw;height:30vh;z-index:2147483647;background:rgba(0,0,0,0.85)';
+      document.body.appendChild(cover);
+    });
+    let coverClickThrew = '';
+    try {
+      await page.click('#aff-confirm', { timeout: 4000 });
+    } catch (e) {
+      coverClickThrew = String((e && e.message) || e).split('\n')[0].slice(0, 120);
+    }
+    const overlayOnTop = await page.evaluate(() => ({
+      overlay: !!document.querySelector('.aff-preview-overlay'),
+      cover: !!document.querySelector('#pageCover'),
+      b1: document.querySelector('#b1').value,
+      inTopLayer: !!(document.querySelector('.aff-preview-overlay') &&
+        document.querySelector('.aff-preview-overlay').matches(':popover-open')),
+    }));
+    ok('preview overlay stays above a page element with the maximum z-index',
+      overlayOnTop.b1.indexOf('filled-') === 0 && !coverClickThrew,
+      JSON.stringify({ overlayOnTop, coverClickThrew }));
+    await page.evaluate(() => { const c = document.querySelector('#pageCover'); if (c) c.remove(); });
+    await wait(200);
+
+    // --- 13. 表单在 iframe 里时，预览要渲染到顶层页面（否则会被 iframe 边框裁掉） ---
+    await gotoMulti();
+    await page.frameLocator('#frm').locator('#f-name').focus();
+    lastRequestFields = null;
+    await dispatchShortcut();
+    await page.waitForSelector('.aff-preview-overlay', { timeout: 12000 }).catch(() => {});
+    await wait(200);
+    const framePreview = await page.evaluate(() => {
+      const overlay = document.querySelector('.aff-preview-overlay');
+      const f = document.querySelector('#frm');
+      let inner = null;
+      try { inner = f && f.contentDocument; } catch (e) {}
+      const panel = overlay ? overlay.querySelector('.aff-preview') : null;
+      const pr = panel ? panel.getBoundingClientRect() : null;
+      return {
+        overlayOnTopPage: !!overlay,
+        overlayInsideFrame: !!(inner && inner.querySelector('.aff-preview-overlay')),
+        width: overlay ? Math.round(overlay.getBoundingClientRect().width) : 0,
+        panelCentered: !!(pr && Math.abs((pr.left + pr.width / 2) - window.innerWidth / 2) < 60),
+      };
+    });
+    ok('iframe form preview renders on the top page instead of being clipped by the frame',
+      framePreview.overlayOnTopPage && !framePreview.overlayInsideFrame &&
+        framePreview.width >= 1000 && framePreview.panelCentered,
+      JSON.stringify(framePreview));
+    if (framePreview.overlayOnTopPage) {
+      await page.click('#aff-confirm');
+      await page.waitForFunction(() => {
+        const f = document.querySelector('#frm');
+        try {
+          const inner = f && f.contentDocument;
+          return !!(inner && inner.querySelector('#f-name').value.indexOf('filled-') === 0);
+        } catch (e) { return false; }
+      }, null, { timeout: 10000 }).catch(() => {});
+      const afterFrameConfirm = await page.evaluate(() => {
+        const f = document.querySelector('#frm');
+        try { return f.contentDocument.querySelector('#f-name').value; } catch (e) { return ''; }
+      });
+      ok('confirming the top-page preview fills the iframe form', afterFrameConfirm === 'filled-f-name',
+        'value=' + JSON.stringify(afterFrameConfirm));
+    }
+    await sw.evaluate(async () => {
+      await new Promise(r => chrome.storage.sync.set({ previewMode: false }, r));
+    });
 
     const failed = results.filter(r => !r.ok);
     console.log('\n' + (results.length - failed.length) + '/' + results.length + ' checks passed');

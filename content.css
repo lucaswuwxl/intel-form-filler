@@ -241,7 +241,15 @@
 .aff-preview-overlay {
   position: fixed;
   inset: 0;
-  z-index: 2147483646;
+  width: 100vw;
+  height: 100vh;
+  max-width: 100vw;
+  max-height: 100vh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-sizing: border-box;
+  z-index: 2147483647;
   background: rgba(0, 0, 0, 0.4);
   display: flex;
   align-items: center;
@@ -398,7 +406,7 @@
 
 
 
-.aff-text-popup-overlay{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center}
+.aff-text-popup-overlay{position:fixed;inset:0;width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0;padding:0;border:0;box-sizing:border-box;z-index:2147483647;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center}
 .aff-text-popup{background:#1a1a2e;border:1px solid #3a3a5e;border-radius:12px;padding:20px;max-width:860px;width:94vw;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 8px 40px rgba(0,0,0,0.5)}
 .aff-text-popup-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;color:#c0c0ff;font-size:14px}
 .aff-text-popup-close{background:none;border:none;color:#888;font-size:20px;cursor:pointer;padding:0 4px}

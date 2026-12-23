@@ -1174,6 +1174,7 @@ function triggerGlow(form, controlsOverride) {
     activeForm = form;
     triggerGlow(form);
     currentBtn.classList.add('aff-visible');
+    reportHoverFrame(true);
     // 本地模型冷启动要好几秒：鼠标刚停到表单上就把模型预热起来，等按快捷键时已经在内存里
     if (!lastWarmAskAt || Date.now() - lastWarmAskAt > 60000) {
       lastWarmAskAt = Date.now();
@@ -1181,6 +1182,21 @@ function triggerGlow(form, controlsOverride) {
         chrome.runtime.sendMessage({ type: 'warmLocalModel' }, function() { void chrome.runtime.lastError; });
       } catch (e) {}
     }
+  }
+
+  // 表单在 iframe 里时，"鼠标停在哪张表上"只有那个框架知道；报给后台，
+  // 快捷键才会把填充路由到这个框架，而不是永远发给顶层页面。
+  var lastHoverReportAt = 0;
+  var lastHoverReportedForm = null;
+  function reportHoverFrame(hasTarget) {
+    var form = hasTarget ? activeForm : null;
+    var now = Date.now();
+    if (lastHoverReportedForm === form && now - lastHoverReportAt < 2000) return;
+    lastHoverReportedForm = form;
+    lastHoverReportAt = now;
+    try {
+      chrome.runtime.sendMessage({ type: 'hoverFrameTarget', hasTarget: !!form }, function() { void chrome.runtime.lastError; });
+    } catch (e) {}
   }
 
   function hideButton() {
@@ -1194,6 +1210,7 @@ function triggerGlow(form, controlsOverride) {
       }, 200);
     }
     activeForm = null;
+    reportHoverFrame(false);
   }
 
   function scheduleHide() {
@@ -1445,6 +1462,21 @@ function triggerGlow(form, controlsOverride) {
     return '这个控件不能填文字；点进要填的输入框再按快捷键';
   }
 
+  // 鼠标正停在哪个可填控件上。界面给某张表加了高亮/按钮，本质上就是"指针指着这张表"，
+  // 所以快捷键必须能读到同一个信号，否则会出现"已经识别却提示没有表单"。
+  function pointerFieldUnderCursor() {
+    if (!lastPointer.at || Date.now() - lastPointer.at > 5000) return null;
+    if (typeof lastPointer.x !== 'number' || typeof lastPointer.y !== 'number') return null;
+    var el = null;
+    try { el = document.elementFromPoint(lastPointer.x, lastPointer.y); } catch (e) { return null; }
+    if (!el || !el.closest) return null;
+    // 指针可能正停在我们自己浮出来的按钮/弹窗上：那不算指着某个输入框
+    if (el.closest('.aff-btn, .aff-preview-overlay, .aff-form-picker, .aff-toast')) return null;
+    var field = el.closest(FIELD_SELECTOR);
+    if (!field || !isFillableElement(field)) return null;
+    return field;
+  }
+
   function resolveFillTarget() {
     var active = document.activeElement;
     var anchor = (active && active.closest && isFillableElement(active)) ? active.closest(FIELD_SELECTOR) : null;
@@ -1461,6 +1493,17 @@ function triggerGlow(form, controlsOverride) {
         return { kind: 'cluster', anchor: anchor, cluster: cluster, confidence: 'high' };
       }
       return { kind: 'single', anchor: anchor, confidence: 'high' };
+    }
+    // 鼠标停在某个输入框上（哪怕没聚焦）：指针指着的那张表就是目标。
+    // 这一步和界面的高亮/按钮用同一个信号，快捷键不会"看得见却填不了"。
+    var hoveredField = pointerFieldUnderCursor();
+    if (hoveredField && hoveredField.isConnected) {
+      if (looksLikeSearchBox(hoveredField)) return { kind: 'single', anchor: hoveredField, confidence: 'hover' };
+      var pointerCluster = fieldClusterFor(hoveredField);
+      if (pointerCluster && pointerCluster.controls && pointerCluster.controls.length >= 2) {
+        return { kind: 'cluster', anchor: hoveredField, cluster: pointerCluster, confidence: 'hover' };
+      }
+      return { kind: 'single', anchor: hoveredField, confidence: 'hover' };
     }
     // 鼠标正停在这张表上（界面已经给它加了彩色边框和 AI 按钮）：用户指着它按快捷键，
     // 就是在说"填这张"。光标锚点优先，其次才是鼠标停留位置，然后才退到"页面唯一表单"。
@@ -1973,6 +2016,31 @@ function triggerGlow(form, controlsOverride) {
     lastPointer.at = Date.now();
   }, { passive: true, capture: true });
 
+  // 悬浮识别：鼠标停到任意可填控件上，就把"它所属的那张表"当成目标。
+  // div 布局的表单没有 <form>，之前只给 form/[role=form] 挂了 mouseenter，
+  // 结果这类表单悬浮时既不高亮也不认目标，快捷键就提示"没找到表单"。
+  var lastHoverContainerAt = 0;
+  document.addEventListener('pointerover', function(e) {
+    if (!isEnabled) return;
+    var el = e.target && e.target.closest ? e.target.closest(FIELD_SELECTOR) : null;
+    if (!el || !isFillableElement(el)) return;
+    if (activeForm && activeForm.contains(el)) return;
+    var container = el.closest('form, [role="form"]');
+    if (!container) {
+      var cluster = fieldClusterFor(el);
+      container = (cluster && cluster.container) || null;
+      if (!container) {
+        var walked = findFormContainer(el);
+        container = walked && walked !== document.body ? walked : null;
+      }
+    }
+    if (!container || container === document.body || container === document.documentElement) return;
+    var now = Date.now();
+    if (now - lastHoverContainerAt < 120) return;
+    lastHoverContainerAt = now;
+    showButtonForForm(container);
+  }, true);
+
   let scrollTicking = false;
   window.addEventListener('scroll', () => {
     if (!scrollTicking) {
@@ -2450,7 +2518,7 @@ function triggerGlow(form, controlsOverride) {
           '<button id="aff-confirm" class="aff-primary">\u590d\u5236\u56de\u7b54</button>' +
         '</div>' +
       '</div>';
-      document.body.appendChild(overlay);
+      mountTopOverlay(overlay);
       var currentQuestion = selectionText;
       var currentAnswer = answer;
       var closed = false;
@@ -2770,10 +2838,11 @@ function triggerGlow(form, controlsOverride) {
       panel.classList.add("aff-dragging");
       function onMove(ev) {
         if (!dragging) return;
+        var win = panel.ownerDocument.defaultView || window;
         var left = origLeft + (ev.clientX - startX);
         var top = origTop + (ev.clientY - startY);
-        left = Math.max(0, Math.min(left, window.innerWidth - rectW));
-        top = Math.max(0, Math.min(top, window.innerHeight - rectH));
+        left = Math.max(0, Math.min(left, win.innerWidth - rectW));
+        top = Math.max(0, Math.min(top, win.innerHeight - rectH));
         panel.style.left = left + "px";
         panel.style.top = top + "px";
         panel.style.transform = "none";
@@ -2859,6 +2928,36 @@ function triggerGlow(form, controlsOverride) {
       if (typeof onClose === 'function') onClose();
     });
   }
+  // 预览/随处问是"整页最外层"的弹窗：同源时挂到顶层文档（表单在 iframe 里时弹窗不会被框架裁掉），
+  // 再交给 popover 顶层面板，页面自己再叠多高的 z-index 也压不住它。
+  function overlayMountTarget() {
+    try {
+      if (window.top && window.top !== window) {
+        var td = window.top.document;
+        if (td && (td.body || td.documentElement)) return { doc: td, win: window.top };
+      }
+    } catch (e) {}
+    return { doc: document, win: window };
+  }
+
+  function mountTopOverlay(overlay) {
+    var host = overlayMountTarget();
+    var doc = host.doc;
+    var container = doc.body || doc.documentElement;
+    if (!container) return overlay;
+    overlay.style.zIndex = '2147483647';
+    try { overlay.setAttribute('popover', 'manual'); } catch (e) {}
+    container.appendChild(overlay);
+    // top layer（Chrome 114+）：页面自己的弹层/浮窗无论如何都盖不到它
+    try {
+      if (typeof overlay.showPopover === 'function') overlay.showPopover();
+      else overlay.removeAttribute('popover');
+    } catch (e) {
+      try { overlay.removeAttribute('popover'); } catch (e2) {}
+    }
+    return overlay;
+  }
+
   function showPreview(fields, result, form, btn, profile, surveyMode, opts) {
     return new Promise(function(resolve) {
       const overlay = document.createElement('div');
@@ -2922,7 +3021,7 @@ function triggerGlow(form, controlsOverride) {
         '<button id="aff-cancel">取消</button>' +
         '<button id="aff-confirm" class="aff-primary">确认填充</button>' +
         '</div></div>';
-      document.body.appendChild(overlay);
+      mountTopOverlay(overlay);
       var closed = false;
       function cleanupActiveFillPreview() { cancelPreview(); }
       function cancelPreview() {
@@ -3231,7 +3330,7 @@ function triggerGlow(form, controlsOverride) {
     popup.className = 'aff-text-popup-overlay';
     popup.innerHTML = '<div class="aff-text-popup"><div class="aff-text-popup-header">完整内容<button class="aff-text-popup-close">&times;</button></div><div class="aff-text-popup-body">' + escapeHtml(text) + '</div></div>';
     popup.innerHTML = '<div class="aff-text-popup"><div class="aff-text-popup-header">' + escapeHtml(title) + '<button class="aff-text-popup-close">&times;</button></div><div class="' + bodyClass + '">' + bodyHtml + '</div></div>';
-    document.body.appendChild(popup);
+    mountTopOverlay(popup);
     popup.querySelector('.aff-text-popup-close').onclick = function() { popup.remove(); };
     popup.addEventListener('click', function(e) { if (e.target === popup) popup.remove(); });
   }

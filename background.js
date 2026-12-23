@@ -465,6 +465,40 @@ async function findFrameWithFocus(tabId) {
   }
 }
 
+// 鼠标正悬浮着某张表时，只有那个框架知道（子框架里的 hover 顶层页面看不见）。
+// 快捷键的目标顺序：光标所在框架 > 鼠标正悬浮的框架 > 顶层页面。
+const HOVER_FRAME_TTL_MS = 15000;
+const hoverFrameByTab = new Map();
+
+if (chrome.tabs && chrome.tabs.onRemoved) {
+  chrome.tabs.onRemoved.addListener(function(tabId) { hoverFrameByTab.delete(tabId); });
+}
+if (chrome.tabs && chrome.tabs.onUpdated) {
+  chrome.tabs.onUpdated.addListener(function(tabId, info) {
+    if (info && info.status === 'loading') hoverFrameByTab.delete(tabId);
+  });
+}
+
+function rememberHoverFrame(tabId, frameId, hasTarget) {
+  if (tabId == null) return;
+  if (hasTarget) {
+    hoverFrameByTab.set(tabId, { frameId: frameId || 0, at: Date.now() });
+    return;
+  }
+  const rec = hoverFrameByTab.get(tabId);
+  if (rec && rec.frameId === (frameId || 0)) hoverFrameByTab.delete(tabId);
+}
+
+function recentHoverFrame(tabId) {
+  const rec = hoverFrameByTab.get(tabId);
+  if (!rec) return null;
+  if (Date.now() - rec.at > HOVER_FRAME_TTL_MS) {
+    hoverFrameByTab.delete(tabId);
+    return null;
+  }
+  return rec.frameId;
+}
+
 async function dispatchSmartTrigger(tabId, source) {
   const selection = await findFrameWithSelection(tabId);
   if (selection && selection.frameId !== 0) {
@@ -477,7 +511,9 @@ async function dispatchSmartTrigger(tabId, source) {
     return;
   }
   const focusFrame = source === 'shortcut' ? await findFrameWithFocus(tabId) : null;
-  const options = source === 'shortcut' ? { frameId: focusFrame == null ? 0 : focusFrame } : undefined;
+  const hoverFrame = source === 'shortcut' ? recentHoverFrame(tabId) : null;
+  const targetFrame = focusFrame != null ? focusFrame : (hoverFrame != null ? hoverFrame : 0);
+  const options = source === 'shortcut' ? { frameId: targetFrame } : undefined;
   chrome.tabs.sendMessage(tabId, { type: 'triggerFill', source }, options, function() {
     if (chrome.runtime.lastError && options) {
       // 顶层框架没有内容脚本时退回广播，保持旧行为
@@ -526,6 +562,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'aiConfigStatus') {
     resolveAiConfig().then(status => sendResponse({ status })).catch(err => sendResponse({ error: err.message }));
     return true;
+  }
+  if (message.type === 'hoverFrameTarget') {
+    const tabId = sender && sender.tab ? sender.tab.id : null;
+    rememberHoverFrame(tabId, sender ? sender.frameId : 0, message.hasTarget === true);
+    sendResponse({ ok: true });
+    return;
   }
   if (message.type === 'warmLocalModel') {
     // 立即回掉，预热在后台继续跑（fetch 会让 Service Worker 保持存活）
