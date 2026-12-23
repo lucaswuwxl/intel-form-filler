@@ -10,16 +10,40 @@ document.addEventListener('DOMContentLoaded', () => {
   const as = document.getElementById('apiStatus');
   const pf = document.getElementById('profileStatus');
 
-  function loadShortcut() {
-    chrome.commands.getAll(function(cmds) {
-      var fillCmd = cmds.find(function(c) { return c.name === 'ai-fill'; });
-      if (fillCmd && fillCmd.shortcut) {
-        var keys = fillCmd.shortcut.split('+');
-        var html = keys.map(function(k) { return '<kbd>' + k.trim() + '</kbd>'; }).join(' + ');
-        var el = document.getElementById('shortcutKeys');
-        if (el) el.innerHTML = html;
+  function renderShortcut(state) {
+    var keysEl = document.getElementById('shortcutKeys');
+    var warnEl = document.getElementById('shortcutWarn');
+    var warnText = document.getElementById('shortcutWarnText');
+    var primary = state && state.primary ? String(state.primary) : '';
+    if (primary) {
+      var keys = primary.split('+');
+      if (keysEl) {
+        keysEl.innerHTML = keys.map(function(k) { return '<kbd>' + k.trim() + '</kbd>'; }).join(' + ');
+        keysEl.style.display = 'flex';
       }
-    });
+      if (warnEl) warnEl.hidden = true;
+      return;
+    }
+    // 没绑上：不要继续显示一个按了没反应的假快捷键
+    if (keysEl) {
+      keysEl.innerHTML = '';
+      keysEl.style.display = 'none';
+    }
+    if (warnEl) warnEl.hidden = false;
+    if (warnText) warnText.textContent = '快捷键未设置：默认键 Ctrl+Shift+X / Alt+Shift+F 可能被其他扩展占用';
+  }
+
+  function loadShortcut() {
+    // 以后台读到的真实绑定为准（Chrome 只在安装时尝试绑定 suggested_key，撞车就留空）
+    try {
+      chrome.runtime.sendMessage({ type: 'getShortcutState' }, function(res) {
+        if (chrome.runtime.lastError) return;
+        if (res && res.state) { renderShortcut(res.state); return; }
+        chrome.storage.local.get(['shortcutState'], function(d) { renderShortcut(d && d.shortcutState); });
+      });
+    } catch (e) {
+      chrome.storage.local.get(['shortcutState'], function(d) { renderShortcut(d && d.shortcutState); });
+    }
   }
 
   function refresh() {
@@ -73,6 +97,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
   refresh();
 
+  // 后台每次刷新绑定都会写 shortcutState：弹窗开着时也实时更新，
+  // 用户在 shortcuts 页面改完键位，回弹窗就能看到真实结果
+  if (chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener(function(changes, area) {
+      if (area === 'local' && changes.shortcutState) renderShortcut(changes.shortcutState.newValue);
+    });
+  }
+
   tb.addEventListener('click', () => {
     chrome.storage.sync.get(['enabled'], (data) => {
       chrome.storage.sync.set({ enabled: data.enabled === false }, refresh);
@@ -80,6 +112,13 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('shortcutLink').addEventListener('click', function(e) { e.preventDefault(); chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }); });
+  var warnLink = document.getElementById('shortcutWarnLink');
+  if (warnLink) {
+    warnLink.addEventListener('click', function(e) {
+      e.preventDefault();
+      chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+    });
+  }
   ob.addEventListener('click', () => {
     chrome.runtime.openOptionsPage();
   });

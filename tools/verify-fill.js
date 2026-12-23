@@ -2896,6 +2896,88 @@ function parseSurveyQuestions(userMessage) {
       popupCloudStatus.text === "未配置" && /muted/.test(popupCloudStatus.muted),
       JSON.stringify(popupCloudStatus));
 
+    // 快捷键到底绑上没有：安装时 Chrome 只"尝试"绑定 suggested_key，撞车就留空。
+    // 界面必须反映真实绑定，并且没绑上时明确提示去设置，而不是一直显示一个按了没反应的假快捷键
+    const realShortcut = await sw.evaluate(async () => {
+      const cmds = await chrome.commands.getAll();
+      const fill = cmds.find(c => c.name === "ai-fill");
+      const alt = cmds.find(c => c.name === "ai-fill-alt");
+      return { fill: (fill && fill.shortcut) || "", alt: (alt && alt.shortcut) || "" };
+    });
+    const expectPrimary = realShortcut.fill || realShortcut.alt;
+    await page.goto("chrome-extension://" + extId + "/popup/popup.html");
+    await page.waitForSelector("#shortcutKeys", { timeout: 5000 });
+    await wait(800);
+    const shortcutUi = await page.evaluate(() => {
+      const keysEl = document.querySelector("#shortcutKeys");
+      const warnEl = document.querySelector("#shortcutWarn");
+      return {
+        keys: keysEl ? keysEl.textContent.replace(/\s+/g, "") : "",
+        keysDisplay: keysEl ? keysEl.style.display : "flex",
+        warnHidden: warnEl ? warnEl.hidden : true,
+        warnText: document.querySelector("#shortcutWarnText") ? document.querySelector("#shortcutWarnText").textContent : "",
+      };
+    });
+    ok("popup shows the real shortcut binding, or warns instead of faking one",
+      expectPrimary
+        ? shortcutUi.warnHidden && shortcutUi.keys === expectPrimary.replace(/\s+/g, "")
+        : !shortcutUi.warnHidden && shortcutUi.keysDisplay === "none" && shortcutUi.warnText.indexOf("未设置") >= 0,
+      JSON.stringify({ realShortcut, shortcutUi }));
+
+    await page.goto("chrome-extension://" + extId + "/options/options.html");
+    await page.waitForSelector("#shortcutValue", { timeout: 8000 });
+    await wait(800);
+    const shortcutOptionsUi = await page.evaluate(() => ({
+      value: document.querySelector("#shortcutValue").textContent.trim(),
+      help: document.querySelector("#shortcutHelp").textContent.trim(),
+      hasButton: !!document.querySelector("#openShortcutsBtn"),
+    }));
+    ok("options page shows the shortcut state with a one-click 设置快捷键 entry",
+      shortcutOptionsUi.hasButton &&
+        (expectPrimary
+          ? shortcutOptionsUi.value.indexOf(expectPrimary) >= 0
+          : shortcutOptionsUi.value.indexOf("未设置") >= 0),
+      JSON.stringify(shortcutOptionsUi));
+
+    // 没绑上的分支：把状态写成"空绑定"，界面必须换成警告、并且不再显示假键位
+    await page.evaluate(() => new Promise((resolve) => {
+      chrome.storage.local.set({ shortcutState: { primary: "", missing: true, fillKey: "", altKey: "", at: Date.now() } }, resolve);
+    }));
+    await wait(400);
+    const shortcutMissingOptions = await page.evaluate(() => ({
+      value: document.querySelector("#shortcutValue").textContent.trim(),
+      color: document.querySelector("#shortcutValue").style.color,
+      help: document.querySelector("#shortcutHelp").textContent.trim(),
+    }));
+    ok("options page switches to an unset-shortcut warning when no key is bound",
+      shortcutMissingOptions.value.indexOf("未设置") >= 0 && shortcutMissingOptions.help.indexOf("不会生效") >= 0,
+      JSON.stringify(shortcutMissingOptions));
+
+    await page.goto("chrome-extension://" + extId + "/popup/popup.html");
+    await page.waitForSelector("#shortcutKeys", { timeout: 5000 });
+    await wait(600);
+    await page.evaluate(() => new Promise((resolve) => {
+      chrome.storage.local.set({ shortcutState: { primary: "", missing: true, fillKey: "", altKey: "", at: Date.now() } }, resolve);
+    }));
+    await wait(400);
+    const shortcutMissingPopup = await page.evaluate(() => {
+      const keysEl = document.querySelector("#shortcutKeys");
+      const warnEl = document.querySelector("#shortcutWarn");
+      return {
+        keys: keysEl ? keysEl.textContent.replace(/\s+/g, "") : "",
+        keysDisplay: keysEl ? keysEl.style.display : "",
+        warnHidden: warnEl ? warnEl.hidden : true,
+        warnText: document.querySelector("#shortcutWarnText") ? document.querySelector("#shortcutWarnText").textContent : "",
+        warnLink: !!document.querySelector("#shortcutWarnLink"),
+      };
+    });
+    ok("popup hides the fake key and warns with a 立即设置 link when no shortcut is bound",
+      shortcutMissingPopup.warnHidden === false && shortcutMissingPopup.keys === "" &&
+        shortcutMissingPopup.keysDisplay === "none" && shortcutMissingPopup.warnLink === true &&
+        shortcutMissingPopup.warnText.indexOf("未设置") >= 0,
+      JSON.stringify(shortcutMissingPopup));
+    await sw.evaluate(() => refreshShortcutState());
+
     // 本地服务没启动：连不上时用档案凑结果，不再报错
     await sw.evaluate(async (args) => {
       await new Promise((resolve) => {

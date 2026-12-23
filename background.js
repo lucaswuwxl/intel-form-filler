@@ -391,7 +391,15 @@ chrome.runtime.onInstalled.addListener((details) => {
       },
     });
     chrome.runtime.openOptionsPage();
+    // 装完立刻把"快捷键到底绑上没有"读出来：撞车时 Chrome 会留空，
+    // 设置页据此提示用户主动指定，而不是等按了没反应才发现
+    setTimeout(function() { refreshShortcutState().catch(function() {}); }, 1500);
+    setTimeout(function() { refreshShortcutState().catch(function() {}); }, 6000);
   }
+});
+
+chrome.runtime.onStartup.addListener(function() {
+  refreshShortcutState().catch(function() {});
 });
 
 // 触发智能入口时先确认“选中文字”在哪个框架里。
@@ -539,9 +547,34 @@ if (chrome.alarms && chrome.alarms.onAlarm) {
   });
 }
 
-// Keyboard shortcut: Ctrl+Shift+X triggers fill on active tab
+// 快捷键状态：Chrome 只会在安装时"尝试"绑定 suggested_key，
+// 一旦和其它扩展撞车就留空，用户不主动设就等于没有快捷键——所以要把真实状态读出来告诉用户。
+async function refreshShortcutState() {
+  try {
+    if (!chrome.commands || !chrome.commands.getAll) return null;
+    const cmds = await chrome.commands.getAll();
+    const fill = cmds.find(c => c.name === 'ai-fill');
+    const alt = cmds.find(c => c.name === 'ai-fill-alt');
+    const fillKey = (fill && fill.shortcut) || '';
+    const altKey = (alt && alt.shortcut) || '';
+    const state = {
+      primary: fillKey || altKey,
+      missing: !(fillKey || altKey),
+      fillKey,
+      altKey,
+      at: Date.now(),
+    };
+    await chrome.storage.local.set({ shortcutState: state });
+    return state;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Keyboard shortcut: Ctrl+Shift+X（备用 Alt+Shift+F）触发填充
 chrome.commands.onCommand.addListener((command) => {
-  if (command === 'ai-fill') {
+  if (command === 'ai-fill' || command === 'ai-fill-alt') {
+    refreshShortcutState().catch(function() {});
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       if (tabs[0]) {
         dispatchSmartTrigger(tabs[0].id, 'shortcut').catch(function() {});
@@ -549,6 +582,8 @@ chrome.commands.onCommand.addListener((command) => {
     });
   }
 });
+
+refreshShortcutState().catch(function() {});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'callAI') {
@@ -561,6 +596,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message.type === 'aiConfigStatus') {
     resolveAiConfig().then(status => sendResponse({ status })).catch(err => sendResponse({ error: err.message }));
+    return true;
+  }
+  if (message.type === 'getShortcutState') {
+    refreshShortcutState().then(state => sendResponse({ state })).catch(err => sendResponse({ error: err.message }));
     return true;
   }
   if (message.type === 'hoverFrameTarget') {

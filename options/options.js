@@ -501,6 +501,49 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // 快捷键绑定状态：Chrome 只在安装时"尝试"绑定 suggested_key（撞车就留空），
+  // 所以这里把真实绑定展示出来，没绑上就明确提示去手动设置，而不是让用户按了没反应才发现
+  function renderShortcutState(state) {
+    const valueEl = document.getElementById('shortcutValue');
+    const helpEl = document.getElementById('shortcutHelp');
+    if (!valueEl) return;
+    const primary = state && state.primary ? String(state.primary) : '';
+    if (primary) {
+      valueEl.textContent = primary;
+      valueEl.style.color = '#7de07d';
+      if (helpEl) helpEl.textContent = '当前绑定：' + primary + '（改了快捷键后要刷新已打开的页面才会生效）';
+    } else {
+      valueEl.textContent = '未设置（默认键可能被其他扩展占用）';
+      valueEl.style.color = '#ff9d6b';
+      if (helpEl) helpEl.textContent = '点「设置快捷键」到 chrome://extensions/shortcuts 里给本扩展指定一个键；不设置的话快捷键不会生效。';
+    }
+  }
+
+  function refreshShortcutUi() {
+    try {
+      chrome.runtime.sendMessage({ type: 'getShortcutState' }, (res) => {
+        if (chrome.runtime.lastError) return;
+        if (res && res.state) { renderShortcutState(res.state); return; }
+        chrome.storage.local.get(['shortcutState'], (d) => renderShortcutState(d && d.shortcutState));
+      });
+    } catch (e) {}
+  }
+
+  const openShortcutsBtn = document.getElementById('openShortcutsBtn');
+  if (openShortcutsBtn) {
+    openShortcutsBtn.addEventListener('click', () => {
+      try {
+        chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+      } catch (e) {}
+    });
+  }
+  refreshShortcutUi();
+  if (chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener(function(changes, area) {
+      if (area === 'local' && changes.shortcutState) renderShortcutState(changes.shortcutState.newValue);
+    });
+  }
+
   // 读取服务可用模型：优先 OpenAI 兼容 /v1/models，本地服务再兜底 Ollama 的 /api/tags
   async function detectModels(opts) {
     const options = opts || {};

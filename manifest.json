@@ -60,6 +60,13 @@
         "mac": "Ctrl+Shift+X"
       },
       "description": "AI 智能填充当前表单"
+    },
+    "ai-fill-alt": {
+      "suggested_key": {
+        "default": "Alt+Shift+F",
+        "mac": "Alt+Shift+F"
+      },
+      "description": "AI 智能填充当前表单（备用快捷键）"
     }
   }
 }
